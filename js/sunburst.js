@@ -1,0 +1,133 @@
+/**
+ * SUNBURST.JS - 12h kellotaulu, kiertoradat ja viisari
+ */
+
+const SunburstRenderer = {
+  svg: null,
+
+  init(svgElement) {
+    this.svg = svgElement;
+  },
+
+  /**
+   * Piirtää Sunburst-kellotaulun nykyisillä hinnoilla ja rajoilla
+   */
+  render(prices, cheapLimit, expensiveLimit) {
+    if (!this.svg || !prices || prices.length === 0) return;
+
+    const now = new Date();
+    const currentHour = now.getHours();
+    const currentMinutes = now.getMinutes();
+
+    // Perusgeometria: Keskipiste (320, 320)
+    const cx = 320, cy = 320;
+    const innerRadius = 142;
+    const greenOrbitRadius = 205;
+    const redOrbitRadius = 255;
+    const handRadius = 282;
+
+    let svgHtml = '';
+
+    // 1. Kiertoradat (Halpa ja kallis raja)
+    svgHtml += `
+      <circle cx="${cx}" cy="${cy}" r="${greenOrbitRadius}" class="orbit-path orbit-green" />
+      <circle cx="${cx}" cy="${cy}" r="${redOrbitRadius}" class="orbit-path orbit-red" />
+    `;
+
+    // 2. Kiertoradan satelliitit (Animoidut pallot)
+    const greenAngle = ((Date.now() / 24000) % 1) * 2 * Math.PI;
+    const gx = cx + greenOrbitRadius * Math.cos(greenAngle);
+    const gy = cy + greenOrbitRadius * Math.sin(greenAngle);
+
+    const redAngle = -((Date.now() / 38000) % 1) * 2 * Math.PI;
+    const rx = cx + redOrbitRadius * Math.cos(redAngle);
+    const ry = cy + redOrbitRadius * Math.sin(redAngle);
+
+    svgHtml += `
+      <circle cx="${gx}" cy="${gy}" r="4.5" fill="var(--color-cheap)" class="satellite" />
+      <circle cx="${rx}" cy="${ry}" r="4.5" fill="var(--color-expensive)" class="satellite" />
+    `;
+
+    // 3. Tuntipylväät (12 tunnin kellotaululla)
+    // Mapataan 12 kellotaulun tuntia: 12 ylhäällä, 1, 2, 3 oikealla jne.
+    for (let clockHour = 1; clockHour <= 12; clockHour++) {
+      // Kulma kellotaululla: klo 12 = -90 deg
+      const angleDeg = (clockHour * 30) - 90;
+      const angleRad = (angleDeg * Math.PI) / 180;
+
+      // Etsitään vastaava hinta
+      const target24h = (currentHour < 12) ? (clockHour === 12 ? 0 : clockHour) : (clockHour === 12 ? 12 : clockHour + 12);
+      const priceItem = prices.find(p => p.startTime.getHours() === target24h) || prices[0];
+      const priceVal = priceItem ? priceItem.price : 10.0;
+
+      // Säteiden pituus lasketaan suhteessa kiertoratoihin
+      let rayLen = greenOrbitRadius - 10;
+      let rayColor = 'var(--color-cheap)';
+
+      if (priceVal >= expensiveLimit) {
+        rayColor = 'var(--color-expensive)';
+        rayLen = redOrbitRadius + 14;
+      } else if (priceVal >= cheapLimit) {
+        rayColor = 'var(--color-moderate)';
+        rayLen = greenOrbitRadius + 22;
+      }
+
+      const x1 = cx + innerRadius * Math.cos(angleRad);
+      const y1 = cy + innerRadius * Math.sin(angleRad);
+      const x2 = cx + rayLen * Math.cos(angleRad);
+      const y2 = cy + rayLen * Math.sin(angleRad);
+
+      // Onko kyseessä kuluva tunti?
+      const isCurrent = (target24h === currentHour);
+      const strokeWidth = isCurrent ? 8 : 4.5;
+      const opacity = isCurrent ? 1 : (target24h < currentHour ? 0.35 : 0.85);
+
+      svgHtml += `
+        <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" 
+              stroke="${rayColor}" stroke-width="${strokeWidth}" stroke-linecap="round" opacity="${opacity}" />
+      `;
+
+      // Tasatuntimerkinnät ja hintatekstit kehällä
+      const labelDist = redOrbitRadius + 30;
+      const lx = cx + labelDist * Math.cos(angleRad);
+      const ly = cy + labelDist * Math.sin(angleRad);
+
+      svgHtml += `
+        <text x="${lx}" y="${ly}" fill="${rayColor}" font-size="11" font-family="var(--font-mono)" 
+              font-weight="600" text-anchor="middle" dominant-baseline="central" opacity="${opacity}">
+          ${priceVal.toFixed(1)}
+        </text>
+      `;
+
+      // Tunnin kellonaika sisäkehällä (esim. 12:00, 13:00...)
+      const hourTagDist = innerRadius - 16;
+      const hx = cx + hourTagDist * Math.cos(angleRad);
+      const hy = cy + hourTagDist * Math.sin(angleRad);
+
+      svgHtml += `
+        <text x="${hx}" y="${hy}" fill="var(--text-muted)" font-size="9" font-family="var(--font-mono)" 
+              text-anchor="middle" dominant-baseline="central" opacity="0.6">
+          ${clockHour}:00
+        </text>
+      `;
+    }
+
+    // 4. Vahva kellonviisari (osoittaa reaaliaikaisesti tunteja ja minuutteja)
+    const exactHours = (currentHour % 12) + (currentMinutes / 60);
+    const handDeg = (exactHours * 30) - 90;
+    const handRad = (handDeg * Math.PI) / 180;
+
+    const hx1 = cx;
+    const hy1 = cy;
+    const hx2 = cx + handRadius * Math.cos(handRad);
+    const hy2 = cy + handRadius * Math.sin(handRad);
+
+    svgHtml += `
+      <line x1="${hx1}" y1="${hy1}" x2="${hx2}" y2="${hy2}" 
+            stroke="var(--accent-cyan)" class="clock-hand" />
+      <circle cx="${hx2}" cy="${hy2}" r="5" fill="var(--accent-cyan)" />
+    `;
+
+    this.svg.innerHTML = svgHtml;
+  }
+};

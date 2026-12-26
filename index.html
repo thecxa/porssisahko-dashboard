@@ -2,1542 +2,168 @@
 <html lang="fi" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Pörssisähkö & Sää Pulse</title>
-
-  <!-- Apple iOS & Mobile PWA Fullscreen Meta Tags -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Sähköpulssi">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#06090e">
-
-  <!-- Chart.js CDN -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
-  <style>
-    :root {
-      --font-main: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      --font-mono: "SF Mono", Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-
-      /* Dark Theme (Default) */
-      --bg-base: #06090e;
-      --bg-surface: rgba(13, 20, 32, 0.72);
-      --bg-surface-elevated: rgba(22, 33, 54, 0.85);
-      --border-color: rgba(255, 255, 255, 0.1);
-      --text-main: #f0f4fc;
-      --text-muted: #8e9bb0;
-      
-      /* Circuit Canvas Colors */
-      --circuit-trace: rgba(0, 210, 255, 0.14);
-      --circuit-node: rgba(0, 210, 255, 0.35);
-      --packet-color-1: #00f0ff;
-      --packet-color-2: #00ff88;
-      --circuit-glow: rgba(0, 240, 255, 0.8);
-
-      /* Price Threshold Colors */
-      --price-cheap: #00ff88;
-      --price-cheap-glow: rgba(0, 255, 136, 0.45);
-      --price-normal: #ffc400;
-      --price-normal-glow: rgba(255, 196, 0, 0.45);
-      --price-expensive: #ff2d55;
-      --price-expensive-glow: rgba(255, 45, 85, 0.5);
-
-      /* Dynamic Theme Accent */
-      --accent: var(--price-cheap);
-      --accent-glow: var(--price-cheap-glow);
-    }
-
-    [data-theme="light"] {
-      --bg-base: #f4f7fb;
-      --bg-surface: rgba(255, 255, 255, 0.82);
-      --bg-surface-elevated: rgba(255, 255, 255, 0.95);
-      --border-color: rgba(0, 0, 0, 0.08);
-      --text-main: #111827;
-      --text-muted: #4b5563;
-
-      --circuit-trace: rgba(0, 119, 182, 0.12);
-      --circuit-node: rgba(0, 119, 182, 0.25);
-      --packet-color-1: #0077b6;
-      --packet-color-2: #059669;
-      --circuit-glow: rgba(0, 119, 182, 0.5);
-
-      --price-cheap: #059669;
-      --price-cheap-glow: rgba(5, 150, 105, 0.35);
-      --price-normal: #d97706;
-      --price-normal-glow: rgba(217, 119, 6, 0.35);
-      --price-expensive: #dc2626;
-      --price-expensive-glow: rgba(220, 38, 38, 0.4);
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    html, body {
-      width: 100%;
-      height: 100%;
-      min-height: 100dvh;
-      background-color: var(--bg-base);
-      color: var(--text-main);
-      font-family: var(--font-main);
-      overflow-x: hidden;
-      transition: background-color 0.4s ease, color 0.4s ease;
-    }
-
-    /* Background Animation Canvas */
-    #circuit-canvas {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      z-index: 0;
-      pointer-events: none;
-    }
-
-    /* Main Container */
-    .app-wrap {
-      position: relative;
-      z-index: 1;
-      display: flex;
-      flex-direction: column;
-      min-height: 100dvh;
-      padding: env(safe-area-inset-top, 16px) env(safe-area-inset-right, 16px) env(safe-area-inset-bottom, 16px) env(safe-area-inset-left, 16px);
-      max-width: 1300px;
-      margin: 0 auto;
-    }
-
-    /* Navigation Bar */
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 12px 18px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-color);
-      border-radius: 16px;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      margin-bottom: 16px;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .brand-icon {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 10px var(--accent);
-      animation: pulse 2s infinite ease-in-out;
-    }
-
-    @keyframes pulse {
-      0%, 100% { transform: scale(1); opacity: 1; }
-      50% { transform: scale(1.3); opacity: 0.6; }
-    }
-
-    .brand h1 {
-      font-size: 1.15rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-
-    .status-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.78rem;
-      font-family: var(--font-mono);
-      color: var(--text-muted);
-      background: rgba(255, 255, 255, 0.05);
-      padding: 4px 10px;
-      border-radius: 20px;
-      border: 1px solid var(--border-color);
-    }
-
-    .status-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #00ff88;
-    }
-
-    .status-dot.offline {
-      background: #ffc400;
-    }
-
-    .status-dot.demo {
-      background: #00f0ff;
-      animation: pulse 0.8s infinite;
-    }
-
-    .controls {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .btn {
-      background: var(--bg-surface-elevated);
-      color: var(--text-main);
-      border: 1px solid var(--border-color);
-      padding: 7px 13px;
-      border-radius: 10px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: all 0.2s ease;
-      font-family: inherit;
-    }
-
-    .btn:hover {
-      border-color: var(--accent);
-      box-shadow: 0 0 10px var(--accent-glow);
-    }
-
-    .btn.active {
-      background: var(--accent);
-      color: #000;
-      border-color: var(--accent);
-      box-shadow: 0 0 14px var(--accent-glow);
-    }
-
-    /* Custom Threshold Modal */
-    .threshold-panel {
-      position: absolute;
-      top: 75px;
-      right: 16px;
-      background: var(--bg-surface-elevated);
-      border: 1px solid var(--border-color);
-      border-radius: 14px;
-      padding: 16px;
-      z-index: 100;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-      display: none;
-      width: 290px;
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-    }
-
-    .threshold-panel.show {
-      display: block;
-    }
-
-    .threshold-panel h3 {
-      font-size: 0.92rem;
-      margin-bottom: 12px;
-    }
-
-    .threshold-group {
-      margin-bottom: 12px;
-    }
-
-    .threshold-group label {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      margin-bottom: 4px;
-    }
-
-    .threshold-group input {
-      width: 100%;
-      accent-color: var(--accent);
-    }
-
-    /* Views */
-    .view-content {
-      display: none;
-      flex: 1;
-    }
-
-    .view-content.active {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    /* ==========================================================
-       VIEW: ORB (Ambient Single-KPI View for Wall Display / Tablets)
-       ========================================================== */
-    #view-orb {
-      align-items: center;
-      justify-content: center;
-      position: relative;
-      flex: 1;
-      min-height: 60dvh;
-    }
-
-    .orb-container {
-      position: relative;
-      width: min(72vw, 68vh);
-      height: min(72vw, 68vh);
-      max-width: 520px;
-      max-height: 520px;
-      min-width: 250px;
-      min-height: 250px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      user-select: none;
-      margin: auto;
-    }
-
-    .orb-ring {
-      position: absolute;
-      inset: -12px;
-      border-radius: 50%;
-      border: 2px dashed var(--accent);
-      opacity: 0.45;
-      animation: rotateRing 32s linear infinite;
-      pointer-events: none;
-      transition: border-color 0.5s ease;
-    }
-
-    .orb-ring-outer {
-      position: absolute;
-      inset: -26px;
-      border-radius: 50%;
-      border: 1px solid var(--accent);
-      opacity: 0.2;
-      animation: rotateRingRev 48s linear infinite;
-      pointer-events: none;
-      transition: border-color 0.5s ease;
-    }
-
-    @keyframes rotateRing {
-      from { transform: rotate(0deg); }
-      to { transform: rotate(360deg); }
-    }
-
-    @keyframes rotateRingRev {
-      from { transform: rotate(360deg); }
-      to { transform: rotate(0deg); }
-    }
-
-    .orb-card {
-      width: 100%;
-      height: 100%;
-      border-radius: 50%;
-      background: radial-gradient(circle at 35% 30%, var(--bg-surface-elevated), var(--bg-base) 80%);
-      border: 2.5px solid var(--accent);
-      box-shadow: 0 0 50px var(--accent-glow), inset 0 0 35px var(--accent-glow);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      padding: 10%;
-      transition: border-color 0.5s ease, box-shadow 0.5s ease;
-    }
-
-    .orb-period {
-      font-size: clamp(0.7rem, 2vw, 0.92rem);
-      font-family: var(--font-mono);
-      text-transform: uppercase;
-      letter-spacing: 0.1em;
-      color: var(--text-muted);
-      margin-bottom: 2px;
-    }
-
-    .orb-price-wrap {
-      display: flex;
-      align-items: baseline;
-      justify-content: center;
-      margin: 4px 0;
-      line-height: 1;
-    }
-
-    .orb-price {
-      font-size: clamp(3.2rem, 12vw, 7.5rem);
-      font-weight: 800;
-      letter-spacing: -0.04em;
-      color: var(--accent);
-      text-shadow: 0 0 25px var(--accent-glow);
-      line-height: 1;
-      font-variant-numeric: tabular-nums;
-      transition: color 0.4s ease, text-shadow 0.4s ease;
-    }
-
-    .orb-unit {
-      font-size: clamp(0.9rem, 2.8vw, 1.6rem);
-      font-weight: 600;
-      color: var(--text-muted);
-      margin-left: 6px;
-    }
-
-    .orb-category {
-      font-size: clamp(0.78rem, 2.2vw, 1.15rem);
-      font-weight: 700;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      color: var(--accent);
-      margin-bottom: 8px;
-      transition: color 0.4s ease;
-    }
-
-    .orb-trend-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid var(--border-color);
-      border-radius: 20px;
-      padding: 4px 12px;
-      font-size: clamp(0.72rem, 1.8vw, 0.88rem);
-      font-weight: 600;
-      margin-bottom: 6px;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-    }
-
-    .orb-transition-note {
-      font-size: clamp(0.68rem, 1.7vw, 0.85rem);
-      color: var(--text-muted);
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      max-width: 90%;
-      line-height: 1.25;
-    }
-
-    .orb-transition-note span.dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--accent);
-      display: inline-block;
-      flex-shrink: 0;
-    }
-
-    .orb-fullscreen-toggle {
-      margin-top: 14px;
-      opacity: 0.85;
-      transition: opacity 0.2s ease;
-    }
-
-    .orb-fullscreen-toggle:hover {
-      opacity: 1;
-    }
-
-    /* Landscape Mode Mobile / Tablet Optimization */
-    @media (orientation: landscape) and (max-height: 540px) {
-      .app-wrap {
-        padding: 6px 12px;
-      }
-      header {
-        padding: 6px 14px;
-        margin-bottom: 8px;
-      }
-      .brand h1 {
-        font-size: 0.95rem;
-      }
-      .orb-container {
-        width: min(84vh, 70vw);
-        height: min(84vh, 70vw);
-        max-height: 380px;
-        max-width: 380px;
-      }
-      .orb-card {
-        padding: 6%;
-      }
-      .orb-price {
-        font-size: clamp(2.8rem, 11vh, 5.2rem);
-      }
-      .orb-category {
-        margin-bottom: 4px;
-      }
-      .orb-fullscreen-toggle {
-        margin-top: 6px;
-        padding: 4px 10px;
-        font-size: 0.75rem;
-      }
-    }
-
-    /* Kiosk Fullscreen Mode */
-    body.is-fullscreen header,
-    body.is-fullscreen .orb-fullscreen-toggle {
-      display: none !important;
-    }
-
-    body.is-fullscreen .app-wrap {
-      padding: 0;
-      max-width: 100%;
-      height: 100dvh;
-      justify-content: center;
-    }
-
-    body.is-fullscreen .orb-container {
-      width: min(82vw, 82dvh);
-      height: min(82vw, 82dvh);
-      max-width: 680px;
-      max-height: 680px;
-    }
-
-    /* ==========================================================
-       VIEW: DASHBOARD (Detailed KPI & Multi-Axis Analytics)
-       ========================================================== */
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 14px;
-    }
-
-    .kpi-card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-color);
-      border-radius: 14px;
-      padding: 16px;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      position: relative;
-      overflow: hidden;
-      transition: transform 0.2s ease, border-color 0.2s ease;
-    }
-
-    .kpi-card:hover {
-      transform: translateY(-2px);
-      border-color: rgba(255, 255, 255, 0.2);
-    }
-
-    .kpi-card.highlight {
-      border-color: var(--accent);
-      box-shadow: 0 0 20px var(--accent-glow);
-    }
-
-    .kpi-label {
-      font-size: 0.76rem;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--text-muted);
-      margin-bottom: 6px;
-    }
-
-    .kpi-value {
-      font-size: 2.1rem;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      font-variant-numeric: tabular-nums;
-      line-height: 1.1;
-    }
-
-    .kpi-unit {
-      font-size: 0.95rem;
-      font-weight: 500;
-      color: var(--text-muted);
-      margin-left: 4px;
-    }
-
-    .kpi-sub {
-      font-size: 0.78rem;
-      color: var(--text-muted);
-      margin-top: 8px;
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-
-    /* Chart Section */
-    .chart-card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-color);
-      border-radius: 16px;
-      padding: 20px;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .chart-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 14px;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .chart-title {
-      font-size: 1.05rem;
-      font-weight: 700;
-    }
-
-    .chart-legend-custom {
-      display: flex;
-      gap: 12px;
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      flex-wrap: wrap;
-    }
-
-    .legend-item {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-    }
-
-    .legend-color {
-      width: 10px;
-      height: 10px;
-      border-radius: 2px;
-    }
-
-    .chart-container {
-      position: relative;
-      flex: 1;
-      min-height: 290px;
-      width: 100%;
-    }
-
-    /* Footer */
-    footer {
-      margin-top: 16px;
-      text-align: center;
-      font-size: 0.76rem;
-      color: var(--text-muted);
-      padding: 8px;
-    }
-
-    footer a {
-      color: var(--text-main);
-      text-decoration: none;
-    }
-
-    /* Tablet breakpoint */
-    @media (max-width: 768px) {
-      .kpi-grid {
-        grid-template-columns: 1fr 1fr;
-      }
-      .brand h1 {
-        font-size: 1rem;
-      }
-    }
-
-    @media (max-width: 480px) {
-      .kpi-grid {
-        grid-template-columns: 1fr;
-      }
-      header {
-        flex-direction: column;
-        align-items: stretch;
-      }
-      .controls {
-        justify-content: space-between;
-      }
-    }
-  </style>
+  <meta name="apple-mobile-web-app-title" content="Sähkö & Sää">
+  <title>Pörssisähkö & Sää Dashboard</title>
+
+  <!-- Google Fonts & Chart.js -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Projektin tyylitiedosto -->
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Taustan laitteistokiihdytetty virtapiirianimaatio -->
+  <canvas id="bgCanvas"></canvas>
 
-  <!-- Animated Dynamic Background Canvas -->
-  <canvas id="circuit-canvas"></canvas>
-
-  <div class="app-wrap">
-
-    <!-- Top Navigation & Controls -->
-    <header id="main-header">
+  <div class="app-container">
+    <!-- Yläpalkki -->
+    <header class="top-nav">
       <div class="brand">
-        <div class="brand-icon"></div>
-        <div>
-          <h1>Pörssisähkö & Sää</h1>
-          <div class="status-badge">
-            <span class="status-dot" id="status-dot"></span>
-            <span id="status-text">Alustetaan...</span>
-          </div>
-        </div>
+        <div class="brand-dot" id="statusDot"></div>
+        <span class="brand-title">Pörssisähkö & Sää</span>
+        <span class="updated-badge" id="lastUpdatedBadge">Päivitetty: --:--</span>
       </div>
-
-      <div class="controls">
-        <button class="btn" id="btn-toggle-view" title="Vaihda näkymää">
-          <span id="view-toggle-icon">🔮</span> <span id="view-toggle-text">Pallo-näkymä</span>
+      <div class="nav-actions">
+        <button class="nav-btn primary-btn" id="viewToggleBtn" title="Vaihda näkymää">
+          <span class="btn-icon" id="viewToggleIcon">📊</span>
+          <span class="btn-text" id="viewToggleText">Dashboard</span>
         </button>
-
-        <button class="btn" id="btn-demo" title="10 sekunnin pika-demo">
-          ▶ Demo (10s)
-        </button>
-
-        <button class="btn" id="btn-thresholds" title="Muokkaa hintarajoja">
-          ⚙️ Rajat
-        </button>
-
-        <button class="btn" id="btn-refresh" title="Päivitä data">
-          🔄 Päivitä
-        </button>
-
-        <button class="btn" id="btn-theme" title="Vaihda teemaa">
-          🌓 Teema
-        </button>
-      </div>
-
-      <!-- Threshold Configuration Dropdown -->
-      <div class="threshold-panel" id="threshold-panel">
-        <h3>Aseta omat hintarajat (snt/kWh)</h3>
-        <div class="threshold-group">
-          <label>
-            <span>🟢 Halpa hinta alle:</span>
-            <span id="val-cheap">8.0 snt</span>
-          </label>
-          <input type="range" id="input-cheap" min="1" max="25" step="0.5" value="8.0">
-        </div>
-        <div class="threshold-group">
-          <label>
-            <span>🔴 Kallis hinta yli:</span>
-            <span id="val-exp">15.0 snt</span>
-          </label>
-          <input type="range" id="input-exp" min="5" max="45" step="0.5" value="15.0">
-        </div>
-        <button class="btn" id="btn-save-thresholds" style="width: 100%; justify-content: center;">Tallenna ja sulje</button>
+        <button class="nav-btn icon-btn" id="themeToggleBtn" title="Vaihda teemaa">☀️</button>
+        <button class="nav-btn icon-btn" id="settingsBtn" title="Asetukset">⚙️</button>
       </div>
     </header>
 
-    <!-- VIEW 1: AMBIENT ORB (Wall Display / Minimalist Focus) -->
-    <main id="view-orb" class="view-content active">
-      <div class="orb-container" id="orb-trigger" title="Napauta siirtyäksesi Dashboard-näkymään">
-        <div class="orb-ring"></div>
-        <div class="orb-ring-outer"></div>
-        <div class="orb-card">
-          <div class="orb-period" id="orb-period">KLO --:-- – --:--</div>
-          <div class="orb-price-wrap">
-            <span class="orb-price" id="orb-price">--.-</span>
-            <span class="orb-unit">snt</span>
-          </div>
-          <div class="orb-category" id="orb-category">Ladataan...</div>
+    <!-- Päänäkymät -->
+    <main class="main-content">
+      <!-- 1. SUNBURST -KELLOTAULUNÄKYMÄ -->
+      <section id="sunburstView" class="view-panel active">
+        <div class="sunburst-wrapper">
+          <svg id="sunburstSvg" viewBox="0 0 640 640" class="sunburst-dial"></svg>
 
-          <!-- Trend prediction with actual next price in parentheses -->
-          <div class="orb-trend-pill" id="orb-trend">
-            <span id="orb-trend-arrow">→</span>
-            <span id="orb-trend-text">Tuleva: --.- snt</span>
+          <!-- Pallon ydinsisältö -->
+          <div class="center-orb" id="centerOrb">
+            <div class="orb-top-info">
+              <span class="orb-clock" id="orbClock">--:--</span>
+              <span class="orb-quarter" id="orbQuarter">15 min jakso</span>
+            </div>
+            <div class="orb-price-wrap">
+              <span class="orb-price-val" id="orbPriceVal">--.-</span>
+              <span class="orb-price-unit">snt/kWh</span>
+            </div>
+            <div class="orb-trend-pill" id="orbTrendPill">
+              <span class="trend-icon" id="orbTrendIcon">→</span>
+              <span class="trend-text" id="orbTrendText">Päivitetään...</span>
+            </div>
+            <div class="orb-weather-pill" id="orbWeatherPill">
+              <span id="orbWeatherIcon">🌤️</span>
+              <span id="orbWeatherText">--°C</span>
+            </div>
           </div>
+        </div>
 
-          <!-- Subtle next threshold transition statement -->
-          <div class="orb-transition-note" id="orb-transition">
-            <span class="dot"></span>
-            <span id="orb-transition-text">Lasketaan ennustetta...</span>
+        <div class="sunburst-legend">
+          <div class="legend-chip"><span class="legend-indicator dot-green"></span> Halpa (&lt; <span id="legendCheapLimit">8.0</span> snt)</div>
+          <div class="legend-chip"><span class="legend-indicator dot-yellow"></span> Normaali</div>
+          <div class="legend-chip"><span class="legend-indicator dot-red"></span> Kallis (&gt; <span id="legendExpensiveLimit">15.0</span> snt)</div>
+        </div>
+      </section>
+
+      <!-- 2. LAAJA DASHBOARD -NÄKYMÄ -->
+      <section id="dashboardView" class="view-panel">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Hinta nyt</span>
+            <div class="stat-val" id="dashPriceNow">--.- <small>snt</small></div>
+            <span class="stat-sub" id="dashPriceRank">-</span>
           </div>
+          <div class="stat-card">
+            <span class="stat-label">Päivän alin</span>
+            <div class="stat-val text-green" id="dashPriceMin">--.- <small>snt</small></div>
+            <span class="stat-sub" id="dashTimeMin">klo --:--</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Päivän ylin</span>
+            <div class="stat-val text-red" id="dashPriceMax">--.- <small>snt</small></div>
+            <span class="stat-sub" id="dashTimeMax">klo --:--</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Päivän keskiarvo</span>
+            <div class="stat-val" id="dashPriceAvg">--.- <small>snt</small></div>
+            <span class="stat-sub">24h keskiarvo</span>
+          </div>
+        </div>
+
+        <div class="charts-container">
+          <div class="chart-card">
+            <div class="chart-header">
+              <h3>Sähkön hinta (tänään & huomenna)</h3>
+              <span class="chart-tag">snt/kWh sis. ALV</span>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="priceChart"></canvas>
+            </div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-header">
+              <h3>Lämpötila & Sääennuste</h3>
+              <span class="chart-tag" id="weatherLocationTag">Helsinki</span>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="weatherChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Asetusmoduuli -->
+    <div class="modal-backdrop" id="settingsModal">
+      <div class="modal-window">
+        <div class="modal-header">
+          <h3>Dashboardin asetukset</h3>
+          <button class="modal-close-btn" id="closeSettingsBtn">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="setting-group">
+            <label for="inputCheapLimit">Halvan hinnan yläraja (snt/kWh)</label>
+            <input type="number" id="inputCheapLimit" step="0.5" value="8.0">
+            <small>Tämän rajan alittavat tunnit esitetään pastellinvihreänä.</small>
+          </div>
+          <div class="setting-group">
+            <label for="inputExpensiveLimit">Kalliin hinnan alaraja (snt/kWh)</label>
+            <input type="number" id="inputExpensiveLimit" step="0.5" value="15.0">
+            <small>Tämän rajan ylittävät tunnit esitetään korallinpunaisena.</small>
+          </div>
+          <div class="setting-group">
+            <label for="inputWeatherLoc">Sääpaikkakunta (Open-Meteo)</label>
+            <select id="inputWeatherLoc">
+              <option value="helsinki" selected>Helsinki</option>
+              <option value="tampere">Tampere</option>
+              <option value="turku">Turku</option>
+              <option value="oulu">Oulu</option>
+              <option value="kuopio">Kuopio</option>
+              <option value="jyvaskyla">Jyväskylä</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" id="resetSettingsBtn">Palauta oletukset</button>
+          <button class="btn btn-primary" id="saveSettingsBtn">Tallenna muutokset</button>
         </div>
       </div>
-
-      <!-- Fullscreen Toggle Button -->
-      <button class="btn orb-fullscreen-toggle" id="btn-fullscreen">
-        ⛶ Koko näyttö (Seinätaulu)
-      </button>
-    </main>
-
-    <!-- VIEW 2: FULL DASHBOARD (Charts & Detailed KPI Cards) -->
-    <main id="view-dashboard" class="view-content">
-      
-      <!-- Top KPI Metrics -->
-      <section class="kpi-grid">
-        <div class="kpi-card highlight" id="kpi-now-card">
-          <div class="kpi-label">Hinta Nyt (<span id="kpi-current-time">--:--</span>)</div>
-          <div class="kpi-value"><span id="kpi-now">--.-</span><span class="kpi-unit">snt/kWh</span></div>
-          <div class="kpi-sub" id="kpi-now-status">Ladataan tietoja...</div>
-        </div>
-
-        <div class="kpi-card">
-          <div class="kpi-label">Päivän Keskiarvo</div>
-          <div class="kpi-value"><span id="kpi-avg">--.-</span><span class="kpi-unit">snt/kWh</span></div>
-          <div class="kpi-sub">Vuorokauden tuntikeskiarvo</div>
-        </div>
-
-        <div class="kpi-card">
-          <div class="kpi-label">Päivän Alin / Ylin</div>
-          <div class="kpi-value"><span id="kpi-min">--.-</span> <span style="font-size:1.1rem; color:var(--text-muted);">/</span> <span id="kpi-max">--.-</span></div>
-          <div class="kpi-sub">Halvin klo <span id="kpi-min-time">--</span>, kallein klo <span id="kpi-max-time">--</span></div>
-        </div>
-
-        <div class="kpi-card">
-          <div class="kpi-label">Ulkolämpötila Nyt</div>
-          <div class="kpi-value"><span id="kpi-temp">--.-</span><span class="kpi-unit">°C</span></div>
-          <div class="kpi-sub" id="kpi-temp-sub">Sääennuste Helsinki</div>
-        </div>
-      </section>
-
-      <!-- Multi-Axis Chart Card -->
-      <section class="chart-card">
-        <div class="chart-header">
-          <div class="chart-title">Pörssisähkö & Lämpötilaennuste (48h)</div>
-          <div class="chart-legend-custom">
-            <div class="legend-item"><div class="legend-color" style="background:var(--price-cheap);"></div> Halpa (&lt; <span class="legend-cheap-val">8</span> snt)</div>
-            <div class="legend-item"><div class="legend-color" style="background:var(--price-normal);"></div> Kohtuullinen</div>
-            <div class="legend-item"><div class="legend-color" style="background:var(--price-expensive);"></div> Kallis (&gt; <span class="legend-exp-val">15</span> snt)</div>
-            <div class="legend-item"><div class="legend-color" style="background:#00f0ff; height:2px;"></div> Lämpötila (°C)</div>
-          </div>
-        </div>
-        <div class="chart-container">
-          <canvas id="priceChart"></canvas>
-        </div>
-      </section>
-    </main>
-
-    <!-- Footer -->
-    <footer>
-      Pörssisähködata: <a href="https://spot-hinta.fi" target="_blank" rel="noopener">Spot-hinta.fi</a> & <a href="https://porssisahko.net" target="_blank" rel="noopener">porssisahko.net</a> (sis. alv 25,5%) • Sää: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>
-    </footer>
-
+    </div>
   </div>
 
-  <!-- Application Logic -->
-  <script>
-    /**
-     * Application State & Configuration
-     */
-    const STATE = {
-      theme: localStorage.getItem('pulse_theme') || 'dark',
-      activeView: localStorage.getItem('pulse_view') || 'orb', // Default to Orb view for tablet wall display
-      thresholdCheap: parseFloat(localStorage.getItem('pulse_th_cheap')) || 8.0,
-      thresholdExpensive: parseFloat(localStorage.getItem('pulse_th_exp')) || 15.0,
-      priceData: [],
-      weatherData: {},
-      chartInstance: null,
-      isDemoRunning: false,
-      demoTimer: null,
-      isLiveApi: false,
-      isKioskFullscreen: false
-    };
-
-    // DOM Elements
-    const dom = {
-      html: document.documentElement,
-      statusDot: document.getElementById('status-dot'),
-      statusText: document.getElementById('status-text'),
-      viewOrb: document.getElementById('view-orb'),
-      viewDashboard: document.getElementById('view-dashboard'),
-      btnToggleView: document.getElementById('btn-toggle-view'),
-      viewToggleIcon: document.getElementById('view-toggle-icon'),
-      viewToggleText: document.getElementById('view-toggle-text'),
-      btnTheme: document.getElementById('btn-theme'),
-      btnRefresh: document.getElementById('btn-refresh'),
-      btnDemo: document.getElementById('btn-demo'),
-      btnThresholds: document.getElementById('btn-thresholds'),
-      thresholdPanel: document.getElementById('threshold-panel'),
-      inputCheap: document.getElementById('input-cheap'),
-      inputExp: document.getElementById('input-exp'),
-      valCheap: document.getElementById('val-cheap'),
-      valExp: document.getElementById('val-exp'),
-      btnSaveThresholds: document.getElementById('btn-save-thresholds'),
-      btnFullscreen: document.getElementById('btn-fullscreen'),
-      orbTrigger: document.getElementById('orb-trigger'),
-      orbPeriod: document.getElementById('orb-period'),
-      orbPrice: document.getElementById('orb-price'),
-      orbCategory: document.getElementById('orb-category'),
-      orbTrend: document.getElementById('orb-trend'),
-      orbTrendArrow: document.getElementById('orb-trend-arrow'),
-      orbTrendText: document.getElementById('orb-trend-text'),
-      orbTransitionText: document.getElementById('orb-transition-text'),
-      kpiNow: document.getElementById('kpi-now'),
-      kpiCurrentTime: document.getElementById('kpi-current-time'),
-      kpiNowStatus: document.getElementById('kpi-now-status'),
-      kpiAvg: document.getElementById('kpi-avg'),
-      kpiMin: document.getElementById('kpi-min'),
-      kpiMax: document.getElementById('kpi-max'),
-      kpiMinTime: document.getElementById('kpi-min-time'),
-      kpiMaxTime: document.getElementById('kpi-max-time'),
-      kpiTemp: document.getElementById('kpi-temp')
-    };
-
-    /* Initialize Theme & Controls */
-    dom.html.setAttribute('data-theme', STATE.theme);
-    dom.inputCheap.value = STATE.thresholdCheap;
-    dom.inputExp.value = STATE.thresholdExpensive;
-    dom.valCheap.textContent = `${STATE.thresholdCheap.toFixed(1)} snt`;
-    dom.valExp.textContent = `${STATE.thresholdExpensive.toFixed(1)} snt`;
-    document.querySelectorAll('.legend-cheap-val').forEach(el => el.textContent = STATE.thresholdCheap);
-    document.querySelectorAll('.legend-exp-val').forEach(el => el.textContent = STATE.thresholdExpensive);
-
-    /* Switch Views */
-    function setView(view) {
-      STATE.activeView = view;
-      localStorage.setItem('pulse_view', view);
-      if (view === 'orb') {
-        dom.viewOrb.classList.add('active');
-        dom.viewDashboard.classList.remove('active');
-        dom.viewToggleIcon.textContent = '📊';
-        dom.viewToggleText.textContent = 'Dashboard';
-      } else {
-        dom.viewOrb.classList.remove('active');
-        dom.viewDashboard.classList.add('active');
-        dom.viewToggleIcon.textContent = '🔮';
-        dom.viewToggleText.textContent = 'Pallo-näkymä';
-        if (STATE.chartInstance) {
-          setTimeout(() => STATE.chartInstance.resize(), 50);
-        }
-      }
-    }
-    setView(STATE.activeView);
-
-    dom.btnToggleView.addEventListener('click', () => {
-      setView(STATE.activeView === 'orb' ? 'dashboard' : 'orb');
-    });
-
-    // Clicking orb switches to dashboard
-    dom.orbTrigger.addEventListener('click', () => {
-      if (STATE.isKioskFullscreen) {
-        exitKioskMode();
-      }
-      setView('dashboard');
-    });
-
-    // Theme Toggle
-    dom.btnTheme.addEventListener('click', () => {
-      STATE.theme = STATE.theme === 'dark' ? 'light' : 'dark';
-      dom.html.setAttribute('data-theme', STATE.theme);
-      localStorage.setItem('pulse_theme', STATE.theme);
-      if (STATE.chartInstance) updateChartColors();
-    });
-
-    // Threshold Panel Toggle
-    dom.btnThresholds.addEventListener('click', () => {
-      dom.thresholdPanel.classList.toggle('show');
-    });
-
-    dom.inputCheap.addEventListener('input', (e) => {
-      dom.valCheap.textContent = `${parseFloat(e.target.value).toFixed(1)} snt`;
-    });
-
-    dom.inputExp.addEventListener('input', (e) => {
-      dom.valExp.textContent = `${parseFloat(e.target.value).toFixed(1)} snt`;
-    });
-
-    dom.btnSaveThresholds.addEventListener('click', () => {
-      STATE.thresholdCheap = parseFloat(dom.inputCheap.value);
-      STATE.thresholdExpensive = parseFloat(dom.inputExp.value);
-      localStorage.setItem('pulse_th_cheap', STATE.thresholdCheap);
-      localStorage.setItem('pulse_th_exp', STATE.thresholdExpensive);
-      document.querySelectorAll('.legend-cheap-val').forEach(el => el.textContent = STATE.thresholdCheap);
-      document.querySelectorAll('.legend-exp-val').forEach(el => el.textContent = STATE.thresholdExpensive);
-      dom.thresholdPanel.classList.remove('show');
-      renderData();
-    });
-
-    /* ==========================================================
-       FULLSCREEN / KIOSK HANDLER (Supports iPhone & iPad)
-       ========================================================== */
-    function enterKioskMode() {
-      STATE.isKioskFullscreen = true;
-      document.body.classList.add('is-fullscreen');
-
-      // Try native Fullscreen API (Android, iPadOS Safari, desktop)
-      const elem = document.documentElement;
-      if (elem.requestFullscreen) {
-        elem.requestFullscreen().catch(() => {});
-      } else if (elem.webkitRequestFullscreen) {
-        elem.webkitRequestFullscreen();
-      }
-    }
-
-    function exitKioskMode() {
-      STATE.isKioskFullscreen = false;
-      document.body.classList.remove('is-fullscreen');
-      if (document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
-      } else if (document.webkitExitFullscreen) {
-        document.webkitExitFullscreen();
-      }
-    }
-
-    dom.btnFullscreen.addEventListener('click', () => {
-      enterKioskMode();
-    });
-
-    document.addEventListener('fullscreenchange', () => {
-      if (!document.fullscreenElement) {
-        STATE.isKioskFullscreen = false;
-        document.body.classList.remove('is-fullscreen');
-      }
-    });
-
-    /* ==========================================================
-       DETERMINISTIC FALLBACK GENERATOR (No Random Price Jumps)
-       ========================================================== */
-    function generateDeterministicPrices() {
-      const list = [];
-      const now = new Date();
-      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-      for (let i = 0; i < 48; i++) {
-        const time = new Date(startOfDay.getTime() + i * 3600 * 1000);
-        const hour = time.getHours();
-        
-        // Mathematical dual-peak diurnal price wave (morning 8-10, evening 17-20)
-        let price = 6.2 + 4.5 * Math.sin((hour - 4) * (Math.PI / 12));
-        if (hour >= 7 && hour <= 10) price += 5.2;
-        if (hour >= 17 && hour <= 21) price += 7.8;
-        if (hour >= 1 && hour <= 5) price -= 2.8;
-        
-        price = Math.max(1.8, parseFloat(price.toFixed(2)));
-
-        list.push({
-          startDate: time.toISOString(),
-          endDate: new Date(time.getTime() + 3600 * 1000).toISOString(),
-          price: price
-        });
-      }
-      return list;
-    }
-
-    /* ==========================================================
-       DATA FETCHING (CORS Enabled with Primary & Backup APIs)
-       ========================================================== */
-    async function fetchElectricityPrices() {
-      // Primary: spot-hinta.fi (Open CORS allowed from all domains)
-      try {
-        const res = await fetch('https://api.spot-hinta.fi/TodayAndDayForward', { cache: 'no-cache' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          STATE.isLiveApi = true;
-          return data.map(item => ({
-            startDate: item.DateTime,
-            endDate: new Date(new Date(item.DateTime).getTime() + 3600 * 1000).toISOString(),
-            price: parseFloat((item.PriceWithTax * 100).toFixed(2)) // Convert €/kWh to snt/kWh
-          })).sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
-        }
-      } catch (err) {
-        console.warn('Spot-hinta.fi direct fetch failed, trying CORS proxy fallback...', err);
-      }
-
-      // Backup: porssisahko.net via AllOrigins CORS proxy
-      try {
-        const proxyUrl = 'https://api.allorigins.win/raw?url=' + encodeURIComponent('https://api.porssisahko.net/v2/latest-prices.json');
-        const res = await fetch(proxyUrl, { cache: 'no-cache' });
-        if (!res.ok) throw new Error(`Proxy HTTP ${res.status}`);
-        const json = await res.json();
-        if (json.prices && Array.isArray(json.prices) && json.prices.length > 0) {
-          STATE.isLiveApi = true;
-          return json.prices.map(p => ({
-            startDate: p.startDate,
-            endDate: p.endDate,
-            price: parseFloat(p.price.toFixed(2))
-          })).sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
-        }
-      } catch (proxyErr) {
-        console.warn('Backup CORS proxy failed, activating deterministic fallback data.', proxyErr);
-      }
-
-      // Offline Fallback
-      STATE.isLiveApi = false;
-      return generateDeterministicPrices();
-    }
-
-    async function fetchWeatherData() {
-      try {
-        const res = await fetch('https://api.open-meteo.com/v1/forecast?latitude=60.1695&longitude=24.9354&hourly=temperature_2m&timezone=auto&forecast_days=2');
-        if (!res.ok) throw new Error('Weather API error');
-        const json = await res.json();
-        return json.hourly || {};
-      } catch (e) {
-        console.warn('Weather API failed, generating fallback temperatures.', e);
-        const hourly = { time: [], temperature_2m: [] };
-        const now = new Date();
-        for (let i = 0; i < 48; i++) {
-          const t = new Date(now.getTime() + i * 3600 * 1000);
-          hourly.time.push(t.toISOString().slice(0, 13) + ':00');
-          hourly.temperature_2m.push(parseFloat((3.0 + 4.0 * Math.sin(i / 4)).toFixed(1)));
-        }
-        return hourly;
-      }
-    }
-
-    async function refreshAllData() {
-      if (STATE.isDemoRunning) return;
-      dom.statusText.textContent = 'Päivitetään...';
-
-      const [prices, weather] = await Promise.allSettled([
-        fetchElectricityPrices(),
-        fetchWeatherData()
-      ]);
-
-      STATE.priceData = prices.status === 'fulfilled' ? prices.value : generateDeterministicPrices();
-      STATE.weatherData = weather.status === 'fulfilled' ? weather.value : {};
-
-      if (STATE.isLiveApi) {
-        dom.statusDot.className = 'status-dot';
-        dom.statusText.textContent = 'Live API';
-      } else {
-        dom.statusDot.className = 'status-dot offline';
-        dom.statusText.textContent = 'Paikallinen varadata';
-      }
-
-      renderData();
-    }
-
-    dom.btnRefresh.addEventListener('click', refreshAllData);
-
-    /* ==========================================================
-       PRICE CATEGORY & COLOR HELPERS
-       ========================================================== */
-    function getPriceCategory(price) {
-      if (price <= STATE.thresholdCheap) {
-        return {
-          cat: 'HALPA',
-          colorVar: 'var(--price-cheap)',
-          glowVar: 'var(--price-cheap-glow)'
-        };
-      } else if (price <= STATE.thresholdExpensive) {
-        return {
-          cat: 'KOHTUULLINEN',
-          colorVar: 'var(--price-normal)',
-          glowVar: 'var(--price-normal-glow)'
-        };
-      } else {
-        return {
-          cat: 'KALLIS',
-          colorVar: 'var(--price-expensive)',
-          glowVar: 'var(--price-expensive-glow)'
-        };
-      }
-    }
-
-    /* ==========================================================
-       DATA RENDERING
-       ========================================================== */
-    function renderData(targetDate = new Date()) {
-      if (!STATE.priceData || STATE.priceData.length === 0) return;
-
-      const currentTime = targetDate.getTime();
-      let currentIndex = STATE.priceData.findIndex(item => {
-        const start = new Date(item.startDate).getTime();
-        const end = new Date(item.endDate).getTime();
-        return currentTime >= start && currentTime < end;
-      });
-
-      if (currentIndex === -1) currentIndex = 0;
-
-      const currentItem = STATE.priceData[currentIndex];
-      const currentPrice = currentItem.price;
-      const catInfo = getPriceCategory(currentPrice);
-
-      // Apply dynamic accent color
-      dom.html.style.setProperty('--accent', catInfo.colorVar);
-      dom.html.style.setProperty('--accent-glow', catInfo.glowVar);
-
-      // Quarter-hour timestamp formatting
-      const quarterMinutes = Math.floor(targetDate.getMinutes() / 15) * 15;
-      const nextQuarterMin = (quarterMinutes + 15) % 60;
-      const qStartStr = `${String(targetDate.getHours()).padStart(2, '0')}:${String(quarterMinutes).padStart(2, '0')}`;
-      const qEndHour = quarterMinutes === 45 ? (targetDate.getHours() + 1) % 24 : targetDate.getHours();
-      const qEndStr = `${String(qEndHour).padStart(2, '0')}:${String(nextQuarterMin).padStart(2, '0')}`;
-      const periodString = `KLO ${qStartStr} – ${qEndStr}`;
-
-      // 1. Orb View Update
-      dom.orbPeriod.textContent = periodString;
-      dom.orbPrice.textContent = currentPrice.toFixed(1);
-      dom.orbCategory.textContent = catInfo.cat;
-
-      // Trend Prediction: next interval price in parentheses
-      const nextItem = STATE.priceData[currentIndex + 1];
-      if (nextItem) {
-        const nextPrice = nextItem.price;
-        const diff = nextPrice - currentPrice;
-        if (Math.abs(diff) < 0.2) {
-          dom.orbTrendArrow.textContent = '→';
-          dom.orbTrendArrow.style.color = 'var(--text-muted)';
-          dom.orbTrendText.textContent = `Vakaa (${nextPrice.toFixed(1)} snt)`;
-        } else if (diff > 0) {
-          dom.orbTrendArrow.textContent = '↗';
-          dom.orbTrendArrow.style.color = 'var(--price-expensive)';
-          dom.orbTrendText.textContent = `Nousee (${nextPrice.toFixed(1)} snt)`;
-        } else {
-          dom.orbTrendArrow.textContent = '↘';
-          dom.orbTrendArrow.style.color = 'var(--price-cheap)';
-          dom.orbTrendText.textContent = `Laskee (${nextPrice.toFixed(1)} snt)`;
-        }
-      } else {
-        dom.orbTrendText.textContent = 'Seuraava jakso ei tiedossa';
-      }
-
-      // Subtle Next Threshold Transition Prediction
-      let transitionNote = '';
-      if (currentPrice <= STATE.thresholdCheap) {
-        // Price is cheap now: find when it rises to normal or expensive
-        const nextExp = STATE.priceData.slice(currentIndex + 1).find(p => p.price > STATE.thresholdCheap);
-        if (nextExp) {
-          const d = new Date(nextExp.startDate);
-          const timeStr = `${String(d.getHours()).padStart(2, '0')}:00`;
-          const dayLabel = d.getDate() === targetDate.getDate() ? 'klo ' + timeStr : 'huomenna klo ' + timeStr;
-          transitionNote = `Kallimpaa ${dayLabel} alkaen (${nextExp.price.toFixed(1)} snt)`;
-        } else {
-          transitionNote = 'Pysyy edullisena koko tiedossa olevan ajan';
-        }
-      } else {
-        // Price is normal or expensive: find when it drops below cheap threshold
-        const nextCheap = STATE.priceData.slice(currentIndex + 1).find(p => p.price <= STATE.thresholdCheap);
-        if (nextCheap) {
-          const d = new Date(nextCheap.startDate);
-          const timeStr = `${String(d.getHours()).padStart(2, '0')}:00`;
-          const dayLabel = d.getDate() === targetDate.getDate() ? 'klo ' + timeStr : 'huomenna klo ' + timeStr;
-          transitionNote = `Halpaa ${dayLabel} alkaen (${nextCheap.price.toFixed(1)} snt)`;
-        } else {
-          transitionNote = `Ei alita ${STATE.thresholdCheap.toFixed(1)} snt rajaa seuraavan 24h aikana`;
-        }
-      }
-      dom.orbTransitionText.textContent = transitionNote;
-
-      // 2. Dashboard KPIs
-      dom.kpiNow.textContent = currentPrice.toFixed(1);
-      dom.kpiCurrentTime.textContent = qStartStr;
-      dom.kpiNowStatus.textContent = `${catInfo.cat} sähkö`;
-
-      // Day statistics (next 24 hours from index)
-      const daySlice = STATE.priceData.slice(currentIndex, currentIndex + 24);
-      if (daySlice.length > 0) {
-        const prices = daySlice.map(p => p.price);
-        const avg = prices.reduce((a, b) => a + b, 0) / prices.length;
-        const minP = Math.min(...prices);
-        const maxP = Math.max(...prices);
-        const minItem = daySlice.find(p => p.price === minP);
-        const maxItem = daySlice.find(p => p.price === maxP);
-
-        dom.kpiAvg.textContent = avg.toFixed(1);
-        dom.kpiMin.textContent = minP.toFixed(1);
-        dom.kpiMax.textContent = maxP.toFixed(1);
-
-        dom.kpiMinTime.textContent = String(new Date(minItem.startDate).getHours()).padStart(2, '0') + ':00';
-        dom.kpiMaxTime.textContent = String(new Date(maxItem.startDate).getHours()).padStart(2, '0') + ':00';
-      }
-
-      // Weather KPI
-      if (STATE.weatherData.time && STATE.weatherData.time.length > 0) {
-        const dateHourStr = targetDate.toISOString().slice(0, 13) + ':00';
-        const wIdx = STATE.weatherData.time.findIndex(t => t.startsWith(dateHourStr.slice(0, 13)));
-        if (wIdx !== -1 && STATE.weatherData.temperature_2m[wIdx] !== undefined) {
-          dom.kpiTemp.textContent = STATE.weatherData.temperature_2m[wIdx].toFixed(1);
-        }
-      }
-
-      renderChart();
-    }
-
-    /* ==========================================================
-       CHART RENDERING (Dual Axis: Bars for Price, Line for Temp)
-       ========================================================== */
-    function renderChart() {
-      const ctx = document.getElementById('priceChart').getContext('2d');
-
-      const labels = [];
-      const priceValues = [];
-      const barColors = [];
-      const tempValues = [];
-
-      STATE.priceData.forEach(p => {
-        const d = new Date(p.startDate);
-        const hour = String(d.getHours()).padStart(2, '0');
-        labels.push(`${hour}:00`);
-        priceValues.push(p.price);
-
-        if (p.price <= STATE.thresholdCheap) {
-          barColors.push(STATE.theme === 'dark' ? '#00ff88' : '#059669');
-        } else if (p.price <= STATE.thresholdExpensive) {
-          barColors.push(STATE.theme === 'dark' ? '#ffc400' : '#d97706');
-        } else {
-          barColors.push(STATE.theme === 'dark' ? '#ff2d55' : '#dc2626');
-        }
-
-        // Match temperature
-        let tVal = null;
-        if (STATE.weatherData.time) {
-          const isoHour = p.startDate.slice(0, 13);
-          const wIdx = STATE.weatherData.time.findIndex(t => t.startsWith(isoHour));
-          if (wIdx !== -1) tVal = STATE.weatherData.temperature_2m[wIdx];
-        }
-        tempValues.push(tVal);
-      });
-
-      const textColor = STATE.theme === 'dark' ? '#8e9bb0' : '#4b5563';
-      const gridColor = STATE.theme === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.05)';
-
-      if (STATE.chartInstance) {
-        STATE.chartInstance.data.labels = labels;
-        STATE.chartInstance.data.datasets[0].data = priceValues;
-        STATE.chartInstance.data.datasets[0].backgroundColor = barColors;
-        STATE.chartInstance.data.datasets[1].data = tempValues;
-        STATE.chartInstance.update('none');
-        return;
-      }
-
-      STATE.chartInstance = new Chart(ctx, {
-        type: 'bar',
-        data: {
-          labels: labels,
-          datasets: [
-            {
-              label: 'Hinta (snt/kWh)',
-              data: priceValues,
-              backgroundColor: barColors,
-              borderRadius: 4,
-              yAxisID: 'yPrice',
-              order: 2
-            },
-            {
-              label: 'Lämpötila (°C)',
-              data: tempValues,
-              type: 'line',
-              borderColor: '#00f0ff',
-              backgroundColor: 'transparent',
-              borderWidth: 2.5,
-              tension: 0.35,
-              pointRadius: 2,
-              pointHoverRadius: 5,
-              yAxisID: 'yTemp',
-              order: 1
-            }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          animation: { duration: 400 },
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              mode: 'index',
-              intersect: false,
-              backgroundColor: 'rgba(13, 20, 32, 0.9)',
-              borderColor: 'rgba(255, 255, 255, 0.1)',
-              borderWidth: 1,
-              titleColor: '#fff',
-              bodyColor: '#e2e8f0'
-            }
-          },
-          scales: {
-            x: {
-              grid: { display: false },
-              ticks: { color: textColor, maxRotation: 0, autoSkip: true, maxTicksLimit: 12 }
-            },
-            yPrice: {
-              type: 'linear',
-              position: 'left',
-              title: { display: true, text: 'snt/kWh', color: textColor },
-              grid: { color: gridColor },
-              ticks: { color: textColor }
-            },
-            yTemp: {
-              type: 'linear',
-              position: 'right',
-              title: { display: true, text: '°C', color: '#00f0ff' },
-              grid: { drawOnChartArea: false },
-              ticks: { color: '#00f0ff' }
-            }
-          }
-        }
-      });
-    }
-
-    function updateChartColors() {
-      if (!STATE.chartInstance) return;
-      STATE.chartInstance.destroy();
-      STATE.chartInstance = null;
-      renderChart();
-    }
-
-    /* ==========================================================
-       10-SECOND RAPID DEMO ENGINE
-       ========================================================== */
-    dom.btnDemo.addEventListener('click', () => {
-      if (STATE.isDemoRunning) {
-        clearInterval(STATE.demoTimer);
-        STATE.isDemoRunning = false;
-        dom.btnDemo.classList.remove('active');
-        dom.btnDemo.textContent = '▶ Demo (10s)';
-        refreshAllData();
-        return;
-      }
-
-      STATE.isDemoRunning = true;
-      dom.btnDemo.classList.add('active');
-      dom.btnDemo.textContent = '⏹ Lopeta Demo';
-      dom.statusDot.className = 'status-dot demo';
-      dom.statusText.textContent = 'Pika-demo käynnissä';
-
-      const demoStartTime = new Date();
-      let virtualMinutes = 0;
-      const totalDemoDurationMs = 10000;
-      const stepIntervalMs = 120;
-      const simulatedHoursTotal = 24;
-      const minutesPerStep = (simulatedHoursTotal * 60) / (totalDemoDurationMs / stepIntervalMs);
-
-      STATE.demoTimer = setInterval(() => {
-        virtualMinutes += minutesPerStep;
-        const virtualDate = new Date(demoStartTime.getTime() + virtualMinutes * 60 * 1000);
-
-        renderData(virtualDate);
-
-        if (virtualMinutes >= simulatedHoursTotal * 60) {
-          clearInterval(STATE.demoTimer);
-          STATE.isDemoRunning = false;
-          dom.btnDemo.classList.remove('active');
-          dom.btnDemo.textContent = '▶ Demo (10s)';
-          refreshAllData();
-        }
-      }, stepIntervalMs);
-    });
-
-    /* ==========================================================
-       DYNAMIC CIRCUIT TRACE BACKGROUND ANIMATION (Canvas 60fps)
-       ========================================================== */
-    const canvas = document.getElementById('circuit-canvas');
-    const ctx = canvas.getContext('2d');
-    let width = 0;
-    let height = 0;
-
-    function resizeCanvas() {
-      width = canvas.width = window.innerWidth;
-      height = canvas.height = window.innerHeight;
-    }
-    window.addEventListener('resize', resizeCanvas);
-    resizeCanvas();
-
-    class CircuitTrace {
-      constructor() {
-        this.reset();
-      }
-
-      reset() {
-        this.x = Math.random() * width;
-        this.y = Math.random() * height;
-        this.points = [{ x: this.x, y: this.y }];
-        this.length = Math.floor(Math.random() * 4) + 3;
-        this.stepSize = Math.random() * 60 + 40;
-
-        let curX = this.x;
-        let curY = this.y;
-
-        for (let i = 0; i < this.length; i++) {
-          const angle = (Math.floor(Math.random() * 8) * Math.PI) / 4;
-          curX += Math.cos(angle) * this.stepSize;
-          curY += Math.sin(angle) * this.stepSize;
-          this.points.push({ x: curX, y: curY });
-        }
-
-        this.hasNode = Math.random() > 0.4;
-        this.nodePoint = this.points[this.points.length - 1];
-      }
-
-      draw(context) {
-        context.beginPath();
-        context.moveTo(this.points[0].x, this.points[0].y);
-        for (let i = 1; i < this.points.length; i++) {
-          context.lineTo(this.points[i].x, this.points[i].y);
-        }
-        context.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--circuit-trace');
-        context.lineWidth = 1.2;
-        context.stroke();
-
-        if (this.hasNode) {
-          context.beginPath();
-          context.arc(this.nodePoint.x, this.nodePoint.y, 2.5, 0, Math.PI * 2);
-          context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--circuit-node');
-          context.fill();
-        }
-      }
-    }
-
-    class DataPacket {
-      constructor(traces) {
-        this.traces = traces;
-        this.reset();
-      }
-
-      reset() {
-        this.trace = this.traces[Math.floor(Math.random() * this.traces.length)];
-        this.segment = 0;
-        this.progress = 0;
-        this.speed = Math.random() * 0.02 + 0.015;
-        this.size = Math.random() * 2.5 + 2;
-        this.isAccent = Math.random() > 0.4;
-      }
-
-      update() {
-        this.progress += this.speed;
-        if (this.progress >= 1) {
-          this.progress = 0;
-          this.segment++;
-          if (this.segment >= this.trace.points.length - 1) {
-            this.reset();
-          }
-        }
-      }
-
-      draw(context) {
-        if (!this.trace || this.segment >= this.trace.points.length - 1) return;
-        const p1 = this.trace.points[this.segment];
-        const p2 = this.trace.points[this.segment + 1];
-
-        const x = p1.x + (p2.x - p1.x) * this.progress;
-        const y = p1.y + (p2.y - p1.y) * this.progress;
-
-        const packetColor = this.isAccent
-          ? getComputedStyle(document.documentElement).getPropertyValue('--accent')
-          : getComputedStyle(document.documentElement).getPropertyValue('--packet-color-1');
-
-        context.beginPath();
-        context.arc(x, y, this.size, 0, Math.PI * 2);
-        context.fillStyle = packetColor;
-        context.shadowColor = packetColor;
-        context.shadowBlur = 8;
-        context.fill();
-        context.shadowBlur = 0;
-      }
-    }
-
-    const traces = Array.from({ length: 32 }, () => new CircuitTrace());
-    const packets = Array.from({ length: 48 }, () => new DataPacket(traces));
-
-    function animateCircuits() {
-      ctx.clearRect(0, 0, width, height);
-
-      // Draw background circuit traces
-      traces.forEach(t => t.draw(ctx));
-
-      // Update & draw dynamic high-speed pulses
-      packets.forEach(p => {
-        p.update();
-        p.draw(ctx);
-      });
-
-      requestAnimationFrame(animateCircuits);
-    }
-    animateCircuits();
-
-    /* ==========================================================
-       AUTOMATIC HANDS-OFF REFRESH TIMERS (For Wall Tablet)
-       ========================================================== */
-    // 1. Check current 15-min quarter every 60 seconds
-    setInterval(() => {
-      if (!STATE.isDemoRunning) renderData(new Date());
-    }, 60000);
-
-    // 2. Fetch fresh prices from API every 5 minutes
-    setInterval(() => {
-      if (!STATE.isDemoRunning) refreshAllData();
-    }, 300000);
-
-    // Initial load
-    refreshAllData();
-  </script>
+  <!-- Sovelluksen JavaScript-moduulit -->
+  <script src="js/api.js"></script>
+  <script src="js/sunburst.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>
