@@ -1,0 +1,1943 @@
+<!DOCTYPE html>
+<html lang="fi" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Pörssisähkö & Sää - Live Dashboard</title>
+
+  <!-- Chart.js interaktiivisia kuvaajia varten -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    :root {
+      --font-main: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --transition-speed: 0.35s;
+
+      /* Selkeät, erottuvat hintavärit */
+      --color-cheap: #00ff88;
+      --color-cheap-glow: rgba(0, 255, 136, 0.45);
+      --color-normal: #ffc400;
+      --color-normal-glow: rgba(255, 196, 0, 0.45);
+      --color-expensive: #ff2d55;
+      --color-expensive-glow: rgba(255, 45, 85, 0.5);
+    }
+
+    /* Tumma teema (Oletus) */
+    [data-theme="dark"] {
+      --bg-primary: #060911;
+      --bg-card: rgba(13, 20, 36, 0.78);
+      --bg-card-hover: rgba(18, 28, 50, 0.9);
+      --border-card: rgba(0, 240, 255, 0.16);
+      --border-glow: rgba(0, 240, 255, 0.35);
+      --text-main: #f0f6fc;
+      --text-muted: #8b949e;
+      --accent-cyan: #00f0ff;
+      --circuit-line: rgba(0, 240, 255, 0.12);
+      --circuit-node: rgba(0, 240, 255, 0.35);
+      --circuit-packet: #00f0ff;
+      --circuit-packet-alt: #00ff88;
+      --chart-grid: rgba(255, 255, 255, 0.08);
+      --badge-bg: rgba(0, 240, 255, 0.1);
+      --shadow-card: 0 14px 36px rgba(0, 0, 0, 0.55);
+      --orb-inner-bg: radial-gradient(circle at 35% 30%, rgba(20, 32, 56, 0.95), rgba(6, 10, 18, 0.98));
+    }
+
+    /* Vaalea teema */
+    [data-theme="light"] {
+      --bg-primary: #edf2f7;
+      --bg-card: rgba(255, 255, 255, 0.88);
+      --bg-card-hover: rgba(255, 255, 255, 0.98);
+      --border-card: rgba(0, 102, 204, 0.18);
+      --border-glow: rgba(0, 102, 204, 0.32);
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --accent-cyan: #0284c7;
+      --circuit-line: rgba(2, 132, 199, 0.12);
+      --circuit-node: rgba(2, 132, 199, 0.28);
+      --circuit-packet: #0284c7;
+      --circuit-packet-alt: #10b981;
+      --chart-grid: rgba(0, 0, 0, 0.07);
+      --badge-bg: rgba(2, 132, 199, 0.08);
+      --shadow-card: 0 12px 30px rgba(15, 23, 42, 0.08);
+      --orb-inner-bg: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.98), rgba(226, 232, 240, 0.95));
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-main);
+      background-color: var(--bg-primary);
+      color: var(--text-main);
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+      transition: background-color var(--transition-speed) ease, color var(--transition-speed) ease;
+    }
+
+    /* Kokoruututila tabletilla */
+    body.is-fullscreen header {
+      display: none !important;
+    }
+
+    body.is-fullscreen .app-container {
+      padding: 0;
+      min-height: 100vh;
+      justify-content: center;
+    }
+
+    body.is-fullscreen #view-orb {
+      min-height: 100vh;
+      height: 100vh;
+    }
+
+    /* Interaktiivinen taustacanvas */
+    #circuit-canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* Pääsäiliö */
+    .app-container {
+      position: relative;
+      z-index: 1;
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 1.25rem 1.5rem 3rem 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      min-height: 100vh;
+    }
+
+    /* Yläpalkki */
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      padding: 0.9rem 1.4rem;
+      background: var(--bg-card);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-card);
+      border-radius: 18px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      cursor: pointer;
+    }
+
+    .brand-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent-cyan), var(--color-cheap));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #000;
+      font-weight: bold;
+      font-size: 1.25rem;
+      box-shadow: 0 0 15px var(--border-glow);
+    }
+
+    .brand-text h1 {
+      font-size: 1.3rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-text p {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+    }
+
+    .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      background: var(--badge-bg);
+      padding: 0.4rem 0.8rem;
+      border-radius: 30px;
+      border: 1px solid var(--border-card);
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--color-cheap);
+      box-shadow: 0 0 10px var(--color-cheap);
+      animation: pulse 1.8s infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(0.9); opacity: 0.7; }
+      50% { transform: scale(1.35); opacity: 1; }
+      100% { transform: scale(0.9); opacity: 0.7; }
+    }
+
+    /* Painikkeet */
+    .btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border-card);
+      color: var(--text-main);
+      padding: 0.5rem 0.85rem;
+      border-radius: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.85rem;
+      font-weight: 500;
+      transition: all 0.2s ease;
+      backdrop-filter: blur(10px);
+    }
+
+    .btn:hover {
+      border-color: var(--border-glow);
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px var(--border-glow);
+    }
+
+    .btn.active {
+      background: var(--badge-bg);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .btn-demo {
+      border-color: var(--accent-cyan);
+      background: rgba(0, 240, 255, 0.12);
+      color: var(--accent-cyan);
+      font-weight: 600;
+    }
+
+    .btn-demo.running {
+      animation: pulseDemo 1s infinite alternate;
+      border-color: var(--color-normal);
+      color: var(--color-normal);
+    }
+
+    @keyframes pulseDemo {
+      from { transform: scale(1); box-shadow: 0 0 5px var(--color-normal); }
+      to { transform: scale(1.04); box-shadow: 0 0 15px var(--color-normal); }
+    }
+
+    /* Näkymien vaihto */
+    .view-content {
+      display: none;
+      flex-direction: column;
+      gap: 1.25rem;
+      animation: fadeIn 0.3s ease-in-out;
+    }
+
+    .view-content.active {
+      display: flex;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* KPI-kortit */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 1.2rem;
+    }
+
+    .card {
+      background: var(--bg-card);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-card);
+      border-radius: 20px;
+      padding: 1.35rem;
+      box-shadow: var(--shadow-card);
+      position: relative;
+      overflow: hidden;
+      transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .card:hover {
+      transform: translateY(-3px);
+      border-color: var(--border-glow);
+      box-shadow: 0 16px 36px var(--border-glow);
+    }
+
+    .card-title {
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 0.45rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .card-main-val {
+      font-size: 2.3rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      display: flex;
+      align-items: baseline;
+      gap: 0.4rem;
+    }
+
+    .card-unit {
+      font-size: 0.92rem;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .card-footer {
+      margin-top: 0.7rem;
+      font-size: 0.82rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .price-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.25rem 0.65rem;
+      border-radius: 20px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .badge-cheap {
+      background: rgba(0, 255, 136, 0.18);
+      color: var(--color-cheap);
+      border: 1px solid rgba(0, 255, 136, 0.4);
+    }
+
+    .badge-normal {
+      background: rgba(255, 196, 0, 0.18);
+      color: var(--color-normal);
+      border: 1px solid rgba(255, 196, 0, 0.4);
+    }
+
+    .badge-expensive {
+      background: rgba(255, 45, 85, 0.18);
+      color: var(--color-expensive);
+      border: 1px solid rgba(255, 45, 85, 0.4);
+    }
+
+    /* Kuvaaja-alue */
+    .chart-section {
+      background: var(--bg-card);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-card);
+      border-radius: 20px;
+      padding: 1.5rem;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .chart-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .chart-header-left h2 {
+      font-size: 1.25rem;
+      font-weight: 700;
+    }
+
+    .chart-header-left p {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .chart-legend-custom {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      font-size: 0.82rem;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
+    .legend-color {
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+    }
+
+    .chart-wrapper {
+      position: relative;
+      height: 380px;
+      width: 100%;
+    }
+
+    /* Tuntitaulukko */
+    .schedule-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+      gap: 0.75rem;
+      max-height: 220px;
+      overflow-y: auto;
+      padding-right: 0.4rem;
+    }
+
+    .schedule-grid::-webkit-scrollbar {
+      width: 6px;
+    }
+    .schedule-grid::-webkit-scrollbar-thumb {
+      background: var(--border-card);
+      border-radius: 3px;
+    }
+
+    .hour-chip {
+      background: var(--badge-bg);
+      border: 1px solid var(--border-card);
+      border-radius: 12px;
+      padding: 0.7rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.2rem;
+      transition: all 0.2s;
+    }
+
+    .hour-chip.current-hour {
+      border-color: var(--accent-cyan);
+      background: rgba(0, 240, 255, 0.18);
+      box-shadow: 0 0 12px var(--border-glow);
+    }
+
+    .hour-time {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+
+    .hour-price {
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+
+    .hour-temp {
+      font-size: 0.76rem;
+      color: var(--accent-cyan);
+    }
+
+    /* =====================================================================
+       2. AMBIENT ORB -NÄKYMÄ (PALLO - PARANNETTU VÄRITEEMA & HEHKU)
+       ===================================================================== */
+    #view-orb {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: calc(100vh - 120px);
+      position: relative;
+      padding: 1rem 0;
+    }
+
+    #view-orb.active {
+      display: flex;
+    }
+
+    .orb-controls-top {
+      position: absolute;
+      top: 0.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      z-index: 10;
+    }
+
+    .orb-wrapper {
+      position: relative;
+      width: min(74vw, 74vh);
+      height: min(74vw, 74vh);
+      min-width: 320px;
+      min-height: 320px;
+      max-width: 620px;
+      max-height: 620px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      cursor: pointer;
+      user-select: none;
+      transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .orb-wrapper:hover {
+      transform: scale(1.02);
+    }
+
+    /* Pyörivät ulkokehät, jotka ottavat värin aktiivisesta teemasta */
+    .orb-ring {
+      position: absolute;
+      inset: -18px;
+      border-radius: 50%;
+      border: 2.5px dashed currentColor;
+      animation: rotateRing 45s linear infinite;
+      opacity: 0.55;
+      pointer-events: none;
+      transition: color 0.5s ease;
+    }
+
+    .orb-ring-inner {
+      position: absolute;
+      inset: -8px;
+      border-radius: 50%;
+      border: 1px solid currentColor;
+      animation: rotateRingRev 30s linear infinite;
+      opacity: 0.65;
+      pointer-events: none;
+      transition: color 0.5s ease;
+    }
+
+    @keyframes rotateRing {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    @keyframes rotateRingRev {
+      0% { transform: rotate(360deg); }
+      100% { transform: rotate(0deg); }
+    }
+
+    /* Pääpallo - Lasimainen syvyys ja selkeä teemaväri */
+    .ambient-orb {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: var(--orb-inner-bg);
+      border: 2.5px solid var(--border-card);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      position: relative;
+      padding: 2.2rem;
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      transition: box-shadow 0.5s ease, border-color 0.5s ease, color 0.5s ease;
+      overflow: hidden;
+    }
+
+    /* VÄRIKOODAUS: EDULLINEN (VIHREÄ) */
+    .ambient-orb.cheap {
+      color: var(--color-cheap);
+      border-color: var(--color-cheap);
+      box-shadow: 0 0 95px var(--color-cheap-glow), inset 0 0 65px rgba(0, 255, 136, 0.2);
+    }
+    .ambient-orb.cheap ~ .orb-ring,
+    .orb-wrapper.cheap .orb-ring,
+    .orb-wrapper.cheap .orb-ring-inner {
+      color: var(--color-cheap);
+    }
+
+    /* VÄRIKOODAUS: KOHTUULLINEN (KELTAINEN/KULTA) */
+    .ambient-orb.normal {
+      color: var(--color-normal);
+      border-color: var(--color-normal);
+      box-shadow: 0 0 95px var(--color-normal-glow), inset 0 0 65px rgba(255, 196, 0, 0.2);
+    }
+    .ambient-orb.normal ~ .orb-ring,
+    .orb-wrapper.normal .orb-ring,
+    .orb-wrapper.normal .orb-ring-inner {
+      color: var(--color-normal);
+    }
+
+    /* VÄRIKOODAUS: KALLIS (PUNAINEN) */
+    .ambient-orb.expensive {
+      color: var(--color-expensive);
+      border-color: var(--color-expensive);
+      box-shadow: 0 0 110px var(--color-expensive-glow), inset 0 0 70px rgba(255, 45, 85, 0.22);
+    }
+    .ambient-orb.expensive ~ .orb-ring,
+    .orb-wrapper.expensive .orb-ring,
+    .orb-wrapper.expensive .orb-ring-inner {
+      color: var(--color-expensive);
+    }
+
+    /* Pallon sisäinen sisältö - Heijastaa suoraan aktiivista hintaväriä */
+    .orb-meta-top {
+      font-size: clamp(0.75rem, 1.8vw, 0.95rem);
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--text-muted);
+      margin-bottom: 0.35rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .orb-category-highlight {
+      font-weight: 700;
+      color: inherit; /* Ottaa pallon teemavärin */
+      letter-spacing: 0.08em;
+    }
+
+    .orb-price-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 0.4rem;
+      margin: 0.2rem 0;
+    }
+
+    .orb-price-num {
+      font-size: clamp(4.4rem, 14vw, 8.8rem);
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.04em;
+      color: inherit; /* Heijastaa hintaväriä (vihreä, keltainen, punainen) */
+      text-shadow: 0 4px 32px currentColor;
+      transition: color 0.4s ease;
+    }
+
+    .orb-price-unit {
+      font-size: clamp(1rem, 2.5vw, 1.65rem);
+      font-weight: 600;
+      opacity: 0.85;
+      color: inherit;
+    }
+
+    /* Alarivi: Trendi ja lämpötila */
+    .orb-sub-info {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 1.2rem;
+      font-size: clamp(0.85rem, 1.9vw, 1.05rem);
+      color: var(--text-muted);
+      margin-top: 0.4rem;
+    }
+
+    .orb-trend-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-weight: 600;
+    }
+
+    .trend-up { color: var(--color-expensive); }
+    .trend-down { color: var(--color-cheap); }
+    .trend-flat { color: var(--text-muted); }
+
+    /* Vähäeleinen rajapyykkikapseli */
+    .orb-subtle-transition {
+      margin-top: 1.35rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.55rem;
+      font-size: clamp(0.82rem, 1.8vw, 0.98rem);
+      font-weight: 500;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+      background: rgba(255, 255, 255, 0.04);
+      padding: 0.45rem 1.1rem;
+      border-radius: 30px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: all 0.3s ease;
+    }
+
+    .orb-subtle-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .dot-cheap {
+      background: var(--color-cheap);
+      box-shadow: 0 0 10px var(--color-cheap);
+    }
+
+    .dot-expensive {
+      background: var(--color-expensive);
+      box-shadow: 0 0 10px var(--color-expensive);
+    }
+
+    .dot-neutral {
+      background: var(--color-normal);
+      box-shadow: 0 0 10px var(--color-normal);
+    }
+
+    /* Modal hintarajojen asetukseen */
+    .settings-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+
+    .settings-modal.active {
+      display: flex;
+    }
+
+    .settings-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-glow);
+      border-radius: 20px;
+      padding: 1.75rem;
+      max-width: 440px;
+      width: 100%;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    .settings-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .settings-header h3 {
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+
+    .settings-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .settings-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+    }
+
+    .settings-val-highlight {
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .settings-input-range {
+      width: 100%;
+      accent-color: var(--accent-cyan);
+      height: 6px;
+      background: var(--border-card);
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    .settings-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.75rem;
+      margin-top: 0.5rem;
+    }
+
+    /* Responsiivisuus tabletille ja puhelimelle */
+    @media (max-width: 900px) {
+      .app-container {
+        padding: 1rem;
+        gap: 1rem;
+      }
+      .chart-wrapper {
+        height: 300px;
+      }
+      .card-main-val {
+        font-size: 2rem;
+      }
+    }
+
+    @media (max-width: 600px) {
+      header {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .header-actions {
+        width: 100%;
+        justify-content: space-between;
+      }
+      .chart-wrapper {
+        height: 260px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Interaktiivinen datavirtapiiri -animaatio -->
+  <canvas id="circuit-canvas"></canvas>
+
+  <div class="app-container">
+
+    <!-- Yläpalkki -->
+    <header>
+      <div class="brand" id="brand-home-btn" title="Palaa kojelautaan">
+        <div class="brand-icon">⚡</div>
+        <div class="brand-text">
+          <h1>Sähkö & Sää Pulse</h1>
+          <p>Pörssisähkö Suomi (sis. alv) & Lämpötilaennuste</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="status-indicator">
+          <div class="pulse-dot" id="live-dot"></div>
+          <span id="live-time-status">Yhdistetään rajapintaan...</span>
+        </div>
+        <button class="btn btn-demo" id="demo-btn" title="Käynnistä 10s pika-demo">
+          ▶ Demo (10s)
+        </button>
+        <button class="btn" id="view-toggle-btn" title="Vaihda näkymää">
+          🔮 Pallo-näkymä
+        </button>
+        <button class="btn" id="settings-btn" title="Määritä hintarajat">
+          ⚙️ Rajat
+        </button>
+        <button class="btn" id="refresh-btn" title="Päivitä tiedot heti">
+          🔄 Päivitä
+        </button>
+        <button class="btn" id="theme-toggle" title="Vaihda teema">
+          🌙 Tumma
+        </button>
+      </div>
+    </header>
+
+    <!-- NÄKYMÄ 1: TÄYSI DASHBOARD -->
+    <main class="view-content active" id="view-dashboard">
+      <!-- KPI Kortit -->
+      <section class="kpi-grid">
+        <!-- Hinta nyt -->
+        <div class="card">
+          <div class="card-title">
+            <span>Hinta Nyt</span>
+            <span id="current-hour-label">--:--</span>
+          </div>
+          <div class="card-main-val">
+            <span id="kpi-current-price">--.-</span>
+            <span class="card-unit">snt / kWh</span>
+          </div>
+          <div class="card-footer">
+            <span class="price-badge badge-normal" id="kpi-price-badge">Ladataan...</span>
+            <span id="kpi-price-trend-dash" style="color: var(--text-muted); font-size: 0.8rem;"></span>
+          </div>
+        </div>
+
+        <!-- Päivän keskiarvo -->
+        <div class="card">
+          <div class="card-title">
+            <span>Päivän Keskihinta</span>
+            <span>Tänään</span>
+          </div>
+          <div class="card-main-val">
+            <span id="kpi-avg-price">--.-</span>
+            <span class="card-unit">snt / kWh</span>
+          </div>
+          <div class="card-footer">
+            <span style="color: var(--text-muted);" id="kpi-avg-detail">Lasketaan 24h arvoa...</span>
+          </div>
+        </div>
+
+        <!-- Vuorokauden alin & ylin -->
+        <div class="card">
+          <div class="card-title">
+            <span>Alin / Ylin Hinta</span>
+            <span>Tänään</span>
+          </div>
+          <div class="card-main-val" style="font-size: 1.8rem;">
+            <span id="kpi-min-price" style="color: var(--color-cheap);">--.-</span>
+            <span style="font-size: 1.2rem; color: var(--text-muted);">/</span>
+            <span id="kpi-max-price" style="color: var(--color-expensive);">--.-</span>
+            <span class="card-unit">snt</span>
+          </div>
+          <div class="card-footer">
+            <span style="color: var(--text-muted);" id="kpi-minmax-hours">Etsitään edullisinta tuntia...</span>
+          </div>
+        </div>
+
+        <!-- Ulkolämpötila & Sää -->
+        <div class="card">
+          <div class="card-title">
+            <span>Ulkolämpötila</span>
+            <span id="weather-location">Helsinki</span>
+          </div>
+          <div class="card-main-val">
+            <span id="kpi-temp">--.-</span>
+            <span class="card-unit">°C</span>
+          </div>
+          <div class="card-footer">
+            <span style="color: var(--accent-cyan);" id="kpi-temp-trend">Lämpötilaennuste aktiivinen</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Kuvaaja: Hinnat & Lämpötila -->
+      <section class="chart-section">
+        <div class="chart-header">
+          <div class="chart-header-left">
+            <h2>Tunti- & Varttihinnat sekä Lämpötilakäyrä</h2>
+            <p id="chart-subtext">Näytetään tiedossa olevat tunnit ja lähipäivien ennuste</p>
+          </div>
+          <div class="chart-legend-custom">
+            <div class="legend-item">
+              <div class="legend-color" style="background: var(--color-cheap);"></div>
+              <span id="legend-cheap-label">Edullinen (&lt; 8 snt)</span>
+            </div>
+            <div class="legend-item">
+              <div class="legend-color" style="background: var(--color-normal);"></div>
+              <span id="legend-normal-label">Kohtalainen (8–15 snt)</span>
+            </div>
+            <div class="legend-item">
+              <div class="legend-color" style="background: var(--color-expensive);"></div>
+              <span id="legend-exp-label">Korkea (&gt; 15 snt)</span>
+            </div>
+            <div class="legend-item">
+              <div class="legend-color" style="background: var(--accent-cyan); height: 3px; border-radius: 2px;"></div>
+              <span>Lämpötila (°C)</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-wrapper">
+          <canvas id="priceChart"></canvas>
+        </div>
+
+        <!-- Tuntikohtaiset kortit -->
+        <div>
+          <h3 style="font-size: 0.92rem; margin-bottom: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">
+            Seuraavat tunnit aikajanalla
+          </h3>
+          <div class="schedule-grid" id="schedule-grid">
+            <!-- Täytetään dynaamisesti JS:llä -->
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- NÄKYMÄ 2: AMBIENT ORB (VÄHÄELEINEN PALLO) -->
+    <main class="view-content" id="view-orb">
+      <!-- Ohjauspainikkeet pallo-näkymälle tabletilla -->
+      <div class="orb-controls-top">
+        <button class="btn" id="fullscreen-toggle-btn" title="Koko näytön tila seinätabletille">
+          ⛶ Koko näyttö
+        </button>
+      </div>
+
+      <div class="orb-wrapper" id="orb-card-click" title="Palaa laajaan kojelautaan koskettamalla">
+        <div class="orb-ring"></div>
+        <div class="orb-ring-inner"></div>
+
+        <div class="ambient-orb normal" id="orb-body">
+          <div class="orb-meta-top">
+            <span id="orb-interval-label">Klo --:--</span>
+            <span>•</span>
+            <span class="orb-category-highlight" id="orb-category-text">Ladataan...</span>
+          </div>
+
+          <div class="orb-price-row">
+            <span class="orb-price-num" id="orb-price-val">--.-</span>
+            <span class="orb-price-unit">snt</span>
+          </div>
+
+          <div class="orb-sub-info">
+            <div class="orb-trend-indicator" id="orb-trend-indicator">
+              <span id="orb-trend-arrow">→</span>
+              <span id="orb-trend-desc">Vakaa</span>
+            </div>
+            <span>•</span>
+            <span id="orb-temp-label">+-- °C</span>
+          </div>
+
+          <!-- Vähäeleinen ilmoitus tulevasta hintamuutoksesta -->
+          <div class="orb-subtle-transition" id="orb-subtle-transition">
+            <span class="orb-subtle-dot dot-neutral" id="orb-subtle-dot"></span>
+            <span id="orb-subtle-text">Lasketaan seuraavaa rajapyykkiä...</span>
+          </div>
+        </div>
+      </div>
+    </main>
+
+  </div>
+
+  <!-- Asetus-modal hintarajoille -->
+  <div class="settings-modal" id="settings-modal">
+    <div class="settings-card">
+      <div class="settings-header">
+        <h3>Määritä omat hintarajat</h3>
+        <button class="btn" id="close-settings-x" style="padding: 0.25rem 0.6rem;">✕</button>
+      </div>
+      <p style="font-size: 0.85rem; color: var(--text-muted);">
+        Aseta senttirajat, joiden perusteella sähkö luokitellaan vihreäksi (halpa), keltaiseksi (kohtuullinen) tai punaiseksi (kallis).
+      </p>
+
+      <div class="settings-group">
+        <div class="settings-label">
+          <span>Halvan hinnan yläraja (Vihreä)</span>
+          <span class="settings-val-highlight"><span id="val-cheap-limit">8.0</span> snt/kWh</span>
+        </div>
+        <input type="range" class="settings-input-range" id="input-cheap-limit" min="0" max="25" step="0.5" value="8.0">
+      </div>
+
+      <div class="settings-group">
+        <div class="settings-label">
+          <span>Kalliin hinnan alaraja (Punainen)</span>
+          <span class="settings-val-highlight"><span id="val-exp-limit">15.0</span> snt/kWh</span>
+        </div>
+        <input type="range" class="settings-input-range" id="input-exp-limit" min="5" max="50" step="0.5" value="15.0">
+      </div>
+
+      <div class="settings-footer">
+        <button class="btn" id="reset-settings-btn">Palauta oletukset</button>
+        <button class="btn active" id="save-settings-btn">Tallenna rajat</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       1. KÄYTTÄJÄN MUKAUTETTAVAT HINTARAJAT (LOCALSTORAGE)
+       ===================================================================== */
+    const DEFAULT_CHEAP = 8.0;
+    const DEFAULT_EXPENSIVE = 15.0;
+
+    let userCheapLimit = parseFloat(localStorage.getItem('porssisahko_limit_cheap')) || DEFAULT_CHEAP;
+    let userExpensiveLimit = parseFloat(localStorage.getItem('porssisahko_limit_exp')) || DEFAULT_EXPENSIVE;
+
+    function saveUserLimits(cheap, exp) {
+      userCheapLimit = Math.max(0, cheap);
+      userExpensiveLimit = Math.max(userCheapLimit + 0.5, exp);
+      localStorage.setItem('porssisahko_limit_cheap', userCheapLimit.toString());
+      localStorage.setItem('porssisahko_limit_exp', userExpensiveLimit.toString());
+      updateLegendLabels();
+      if (lastPrices.length > 0 && !isDemoRunning) {
+        processDashboardData(lastPrices, lastWeather);
+      }
+    }
+
+    function updateLegendLabels() {
+      document.getElementById('legend-cheap-label').textContent = `Edullinen (< ${userCheapLimit.toFixed(1)} snt)`;
+      document.getElementById('legend-normal-label').textContent = `Kohtalainen (${userCheapLimit.toFixed(1)}–${userExpensiveLimit.toFixed(1)} snt)`;
+      document.getElementById('legend-exp-label').textContent = `Korkea (> ${userExpensiveLimit.toFixed(1)} snt)`;
+    }
+
+    // Modal tapahtumat
+    const settingsModal = document.getElementById('settings-modal');
+    const settingsBtn = document.getElementById('settings-btn');
+    const closeSettingsX = document.getElementById('close-settings-x');
+    const saveSettingsBtn = document.getElementById('save-settings-btn');
+    const resetSettingsBtn = document.getElementById('reset-settings-btn');
+
+    const inputCheap = document.getElementById('input-cheap-limit');
+    const inputExp = document.getElementById('input-exp-limit');
+    const valCheap = document.getElementById('val-cheap-limit');
+    const valExp = document.getElementById('val-exp-limit');
+
+    function openSettings() {
+      inputCheap.value = userCheapLimit;
+      inputExp.value = userExpensiveLimit;
+      valCheap.textContent = userCheapLimit.toFixed(1);
+      valExp.textContent = userExpensiveLimit.toFixed(1);
+      settingsModal.classList.add('active');
+    }
+
+    function closeSettings() {
+      settingsModal.classList.remove('active');
+    }
+
+    settingsBtn.addEventListener('click', openSettings);
+    closeSettingsX.addEventListener('click', closeSettings);
+
+    inputCheap.addEventListener('input', (e) => {
+      let c = parseFloat(e.target.value);
+      if (c >= parseFloat(inputExp.value)) {
+        inputExp.value = (c + 0.5).toFixed(1);
+        valExp.textContent = inputExp.value;
+      }
+      valCheap.textContent = c.toFixed(1);
+    });
+
+    inputExp.addEventListener('input', (e) => {
+      let exp = parseFloat(e.target.value);
+      if (exp <= parseFloat(inputCheap.value)) {
+        inputCheap.value = Math.max(0, exp - 0.5).toFixed(1);
+        valCheap.textContent = inputCheap.value;
+      }
+      valExp.textContent = exp.toFixed(1);
+    });
+
+    saveSettingsBtn.addEventListener('click', () => {
+      saveUserLimits(parseFloat(inputCheap.value), parseFloat(inputExp.value));
+      closeSettings();
+    });
+
+    resetSettingsBtn.addEventListener('click', () => {
+      inputCheap.value = DEFAULT_CHEAP;
+      inputExp.value = DEFAULT_EXPENSIVE;
+      valCheap.textContent = DEFAULT_CHEAP.toFixed(1);
+      valExp.textContent = DEFAULT_EXPENSIVE.toFixed(1);
+      saveUserLimits(DEFAULT_CHEAP, DEFAULT_EXPENSIVE);
+      closeSettings();
+    });
+
+    settingsModal.addEventListener('click', (e) => {
+      if (e.target === settingsModal) closeSettings();
+    });
+
+    updateLegendLabels();
+
+    /* =====================================================================
+       2. NÄKYMIEN VAIHTO & KOKORUUTUTILA (SEINÄTABLETTI)
+       ===================================================================== */
+    const viewDashboard = document.getElementById('view-dashboard');
+    const viewOrb = document.getElementById('view-orb');
+    const viewToggleBtn = document.getElementById('view-toggle-btn');
+    const brandHomeBtn = document.getElementById('brand-home-btn');
+    const orbCardClick = document.getElementById('orb-card-click');
+    const fullscreenToggleBtn = document.getElementById('fullscreen-toggle-btn');
+
+    let currentView = localStorage.getItem('porssisahko_view') || 'dashboard';
+
+    function setView(viewName) {
+      currentView = viewName;
+      localStorage.setItem('porssisahko_view', viewName);
+
+      if (viewName === 'orb') {
+        viewDashboard.classList.remove('active');
+        viewOrb.classList.add('active');
+        viewToggleBtn.innerHTML = '📊 Dashboard';
+      } else {
+        viewOrb.classList.remove('active');
+        viewDashboard.classList.add('active');
+        viewToggleBtn.innerHTML = '🔮 Pallo-näkymä';
+        if (document.body.classList.contains('is-fullscreen')) {
+          exitFullscreenMode();
+        }
+        if (window.priceChartInstance) {
+          window.priceChartInstance.resize();
+        }
+      }
+    }
+
+    viewToggleBtn.addEventListener('click', () => {
+      setView(currentView === 'dashboard' ? 'orb' : 'dashboard');
+    });
+
+    brandHomeBtn.addEventListener('click', () => setView('dashboard'));
+
+    // Palloa koskettamalla poistutaan kokoruudusta tai palataan dashboardille
+    orbCardClick.addEventListener('click', () => {
+      if (document.body.classList.contains('is-fullscreen')) {
+        exitFullscreenMode();
+      } else {
+        setView('dashboard');
+      }
+    });
+
+    function toggleFullscreenMode() {
+      if (!document.body.classList.contains('is-fullscreen')) {
+        document.body.classList.add('is-fullscreen');
+        fullscreenToggleBtn.textContent = '✕ Sulje koko näyttö';
+        if (document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+      } else {
+        exitFullscreenMode();
+      }
+    }
+
+    function exitFullscreenMode() {
+      document.body.classList.remove('is-fullscreen');
+      fullscreenToggleBtn.textContent = '⛶ Koko näyttö';
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    fullscreenToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleFullscreenMode();
+    });
+
+    setView(currentView);
+
+    /* =====================================================================
+       3. DYNAAMINEN VIRTAPIIRI- JA DATAPAKETTI-TAUSTA (HTML5 CANVAS)
+       ===================================================================== */
+    const canvas = document.getElementById('circuit-canvas');
+    const ctx = canvas.getContext('2d');
+
+    let width = (canvas.width = window.innerWidth);
+    let height = (canvas.height = window.innerHeight);
+
+    window.addEventListener('resize', () => {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+      initCircuitGrid();
+    });
+
+    const traces = [];
+    const packets = [];
+    const GRID_SIZE = 55;
+
+    function initCircuitGrid() {
+      traces.length = 0;
+      packets.length = 0;
+
+      const cols = Math.ceil(width / GRID_SIZE);
+      const rows = Math.ceil(height / GRID_SIZE);
+      const numTraces = Math.min(48, Math.floor((width * height) / 24000));
+
+      for (let i = 0; i < numTraces; i++) {
+        let x = Math.floor(Math.random() * cols) * GRID_SIZE;
+        let y = Math.floor(Math.random() * rows) * GRID_SIZE;
+        const points = [{ x, y }];
+        const length = 4 + Math.floor(Math.random() * 6);
+
+        let curDir = Math.floor(Math.random() * 4);
+
+        for (let j = 0; j < length; j++) {
+          if (Math.random() > 0.45) {
+            curDir = (curDir + (Math.random() > 0.5 ? 1 : 3)) % 4;
+          }
+          const step = GRID_SIZE * (1 + Math.floor(Math.random() * 2));
+          if (curDir === 0) x += step;
+          else if (curDir === 1) y += step;
+          else if (curDir === 2) x -= step;
+          else if (curDir === 3) y -= step;
+
+          points.push({ x, y });
+        }
+
+        traces.push(points);
+
+        packets.push({
+          traceIndex: i,
+          progress: Math.random(),
+          speed: 0.003 + Math.random() * 0.005,
+          colorType: Math.random() > 0.3 ? 'cyan' : 'green',
+          size: 2.5 + Math.random() * 2.5
+        });
+      }
+    }
+
+    function renderCircuits() {
+      ctx.clearRect(0, 0, width, height);
+
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      const lineColor = isDark ? 'rgba(0, 240, 255, 0.07)' : 'rgba(2, 132, 199, 0.08)';
+      const nodeColor = isDark ? 'rgba(0, 240, 255, 0.22)' : 'rgba(2, 132, 199, 0.2)';
+      const cyanPacket = isDark ? '#00f0ff' : '#0284c7';
+      const greenPacket = '#00ff88';
+
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = lineColor;
+
+      traces.forEach(points => {
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length; i++) {
+          ctx.lineTo(points[i].x, points[i].y);
+        }
+        ctx.stroke();
+
+        points.forEach(p => {
+          ctx.fillStyle = nodeColor;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      });
+
+      packets.forEach(pkt => {
+        pkt.progress += pkt.speed;
+        if (pkt.progress >= 1) {
+          pkt.progress = 0;
+          pkt.traceIndex = Math.floor(Math.random() * traces.length);
+        }
+
+        const pts = traces[pkt.traceIndex];
+        if (!pts || pts.length < 2) return;
+
+        const totalSegments = pts.length - 1;
+        const segProgress = pkt.progress * totalSegments;
+        const currentSeg = Math.floor(segProgress);
+        const t = segProgress - currentSeg;
+
+        const p1 = pts[currentSeg];
+        const p2 = pts[Math.min(currentSeg + 1, totalSegments)];
+
+        if (!p1 || !p2) return;
+
+        const curX = p1.x + (p2.x - p1.x) * t;
+        const curY = p1.y + (p2.y - p1.y) * t;
+
+        const pColor = pkt.colorType === 'cyan' ? cyanPacket : greenPacket;
+
+        ctx.save();
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = pColor;
+        ctx.fillStyle = pColor;
+        ctx.beginPath();
+        ctx.arc(curX, curY, pkt.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      requestAnimationFrame(renderCircuits);
+    }
+
+    initCircuitGrid();
+    renderCircuits();
+
+    /* =====================================================================
+       4. TEEMAN VAIHTO (TUMMA / VAALEA)
+       ===================================================================== */
+    const themeToggleBtn = document.getElementById('theme-toggle');
+
+    function setTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      themeToggleBtn.innerHTML = theme === 'dark' ? '☀️ Vaalea' : '🌙 Tumma';
+      localStorage.setItem('porssisahko_theme', theme);
+      if (window.priceChartInstance) {
+        updateChartTheme();
+      }
+    }
+
+    themeToggleBtn.addEventListener('click', () => {
+      const current = document.documentElement.getAttribute('data-theme');
+      setTheme(current === 'dark' ? 'light' : 'dark');
+    });
+
+    const savedTheme = localStorage.getItem('porssisahko_theme') || 'dark';
+    setTheme(savedTheme);
+
+    /* =====================================================================
+       5. TIEDONHAKU (PÖRSSISÄHKÖ + SÄÄ)
+       ===================================================================== */
+    let lastPrices = [];
+    let lastWeather = null;
+    let lastFetchedDate = null;
+    window.priceChartInstance = null;
+
+    const API_PRICES = 'https://api.porssisahko.net/v2/latest-prices.json';
+    const API_WEATHER = 'https://api.open-meteo.com/v1/forecast?latitude=60.1695&longitude=24.9354&hourly=temperature_2m&timezone=Europe%2FHelsinki&forecast_days=3';
+
+    async function fetchAllData() {
+      if (isDemoRunning) return; // Ei ylikirjoiteta demoa kesken ajon
+
+      const statusEl = document.getElementById('live-time-status');
+      statusEl.textContent = 'Päivitetään...';
+
+      try {
+        const [pricesRes, weatherRes] = await Promise.allSettled([
+          fetch(API_PRICES),
+          fetch(API_WEATHER)
+        ]);
+
+        let prices = [];
+        let isLive = false;
+
+        if (pricesRes.status === 'fulfilled' && pricesRes.value.ok) {
+          const json = await pricesRes.value.json();
+          prices = json.prices || [];
+          isLive = true;
+        }
+
+        if (!prices || prices.length === 0) {
+          prices = generateDeterministicPrices();
+        }
+
+        let weather = null;
+        if (weatherRes.status === 'fulfilled' && weatherRes.value.ok) {
+          weather = await weatherRes.value.json();
+        }
+
+        lastPrices = prices;
+        lastWeather = weather;
+        lastFetchedDate = new Date();
+
+        processDashboardData(prices, weather);
+
+        const timeStr = lastFetchedDate.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' });
+        statusEl.textContent = isLive ? `Live API (${timeStr})` : `Klo ${timeStr} (varadata)`;
+      } catch (err) {
+        console.error('Virhe datan haussa:', err);
+        lastPrices = generateDeterministicPrices();
+        processDashboardData(lastPrices, null);
+        statusEl.textContent = `Varadata käytössä`;
+      }
+    }
+
+    // Deterministinen varadata kellonajan mukaan
+    function generateDeterministicPrices() {
+      const result = [];
+      const now = new Date();
+      now.setMinutes(0, 0, 0);
+
+      for (let i = -12; i < 36; i++) {
+        const start = new Date(now.getTime() + i * 3600000);
+        const end = new Date(start.getTime() + 3600000);
+        const hour = start.getHours();
+
+        let base = (hour >= 8 && hour <= 11) || (hour >= 17 && hour <= 20) ? 14.2 : 5.8;
+        let wave = Math.sin((hour / 24) * Math.PI * 2 - Math.PI / 2) * 4.8;
+        let price = Math.max(0.4, +(base + wave).toFixed(2));
+
+        result.push({
+          price: price,
+          startDate: start.toISOString(),
+          endDate: end.toISOString()
+        });
+      }
+      return result;
+    }
+
+    /* =====================================================================
+       6. TIETOJEN KÄSITTELY JA NÄKYMIEN VÄRIPÄIVITYS
+       ===================================================================== */
+    function processDashboardData(prices, weather, simulatedNow = null) {
+      if (!prices || prices.length === 0) return;
+
+      const sortedPrices = [...prices].sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+      const now = simulatedNow || new Date();
+
+      // Nykyisen vartin tai tunnin hinta
+      let currentPriceObj = sortedPrices.find(p => {
+        const s = new Date(p.startDate);
+        const e = new Date(p.endDate);
+        return now >= s && now < e;
+      });
+
+      if (!currentPriceObj) {
+        currentPriceObj = sortedPrices[sortedPrices.length - 1];
+      }
+
+      const curPrice = currentPriceObj ? currentPriceObj.price : 0;
+      const curIndex = sortedPrices.indexOf(currentPriceObj);
+      const nextPriceObj = (curIndex >= 0 && curIndex < sortedPrices.length - 1) ? sortedPrices[curIndex + 1] : null;
+
+      // 15 minuutin jakso
+      const minNow = now.getMinutes();
+      const qStart = Math.floor(minNow / 15) * 15;
+      const qEnd = qStart + 15;
+      const fmtTime = (h, m) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+      const intervalStr = `Klo ${fmtTime(now.getHours(), qStart)} – ${fmtTime(now.getHours(), qEnd === 60 ? 0 : qEnd)}`;
+
+      // Päivitetään kojelaudan kortit
+      document.getElementById('kpi-current-price').textContent = curPrice.toFixed(2);
+      document.getElementById('current-hour-label').textContent = intervalStr;
+
+      const badge = document.getElementById('kpi-price-badge');
+      let statusCat = 'normal';
+
+      if (curPrice < userCheapLimit) {
+        statusCat = 'cheap';
+        badge.className = 'price-badge badge-cheap';
+        badge.textContent = '⚡ Edullinen';
+      } else if (curPrice <= userExpensiveLimit) {
+        statusCat = 'normal';
+        badge.className = 'price-badge badge-normal';
+        badge.textContent = '⚖️ Kohtuullinen';
+      } else {
+        statusCat = 'expensive';
+        badge.className = 'price-badge badge-expensive';
+        badge.textContent = '🔥 Korkea hinta';
+      }
+
+      // Trendi seuraavaan jaksoon: NÄYTETÄÄN TULEVA HINTA SULUISSA
+      let trendSymbol = '→';
+      let trendClass = 'trend-flat';
+      let trendDesc = 'Vakaa';
+
+      if (nextPriceObj) {
+        const diff = nextPriceObj.price - curPrice;
+        if (diff > 0.3) {
+          trendSymbol = '↗';
+          trendClass = 'trend-up';
+          trendDesc = `Nousee (${nextPriceObj.price.toFixed(1)} snt)`;
+        } else if (diff < -0.3) {
+          trendSymbol = '↘';
+          trendClass = 'trend-down';
+          trendDesc = `Laskee (${nextPriceObj.price.toFixed(1)} snt)`;
+        } else {
+          trendSymbol = '→';
+          trendClass = 'trend-flat';
+          trendDesc = `Vakaa (${nextPriceObj.price.toFixed(1)} snt)`;
+        }
+      }
+
+      document.getElementById('kpi-price-trend-dash').textContent = nextPriceObj ? `${trendSymbol} seur. ${nextPriceObj.price.toFixed(1)} snt` : '';
+
+      // Vuorokauden tilastot
+      const todayStr = now.toISOString().split('T')[0];
+      const todayPrices = sortedPrices.filter(p => p.startDate.startsWith(todayStr));
+      const pool = todayPrices.length > 0 ? todayPrices : sortedPrices.slice(0, 24);
+
+      const priceValues = pool.map(p => p.price);
+      const minVal = Math.min(...priceValues);
+      const maxVal = Math.max(...priceValues);
+      const avgVal = priceValues.reduce((acc, v) => acc + v, 0) / (priceValues.length || 1);
+
+      document.getElementById('kpi-avg-price').textContent = avgVal.toFixed(2);
+      document.getElementById('kpi-min-price').textContent = minVal.toFixed(2);
+      document.getElementById('kpi-max-price').textContent = maxVal.toFixed(2);
+
+      const minObj = pool.find(p => p.price === minVal);
+      const minHour = minObj ? new Date(minObj.startDate).getHours() : 0;
+      document.getElementById('kpi-minmax-hours').textContent = `Alin klo ${minHour}:00 (${minVal.toFixed(1)} snt)`;
+      document.getElementById('kpi-avg-detail').textContent = `Vaihteluväli: ${(maxVal - minVal).toFixed(1)} snt/kWh`;
+
+      // Säädata
+      const weatherMap = {};
+      let curTempFormatted = "+3.0";
+
+      if (weather && weather.hourly && weather.hourly.time) {
+        weather.hourly.time.forEach((tStr, idx) => {
+          const temp = weather.hourly.temperature_2m[idx];
+          const key = new Date(tStr).toISOString().substring(0, 13);
+          weatherMap[key] = temp;
+        });
+
+        const curKey = now.toISOString().substring(0, 13);
+        const curTemp = weatherMap[curKey] !== undefined ? weatherMap[curKey] : weather.hourly.temperature_2m[0];
+        curTempFormatted = (curTemp > 0 ? '+' : '') + curTemp.toFixed(1);
+        document.getElementById('kpi-temp').textContent = curTempFormatted;
+      } else {
+        document.getElementById('kpi-temp').textContent = curTempFormatted;
+      }
+
+      /* ===================================================================
+         PALLO-NÄKYMÄN VÄRITYS: PALLO JA TEKSTI HEIJASTAVAT HINTATASOA
+         =================================================================== */
+      const orbBody = document.getElementById('orb-body');
+      const orbWrapper = document.getElementById('orb-card-click');
+
+      orbBody.className = `ambient-orb ${statusCat}`;
+      orbWrapper.className = `orb-wrapper ${statusCat}`;
+
+      document.getElementById('orb-price-val').textContent = curPrice.toFixed(1);
+      document.getElementById('orb-interval-label').textContent = intervalStr;
+
+      const catTextEl = document.getElementById('orb-category-text');
+      catTextEl.textContent =
+        statusCat === 'cheap' ? 'Edullinen sähkö' : (statusCat === 'expensive' ? 'Korkea hinta' : 'Kohtuullinen hinta');
+
+      document.getElementById('orb-trend-arrow').textContent = trendSymbol;
+      document.getElementById('orb-trend-desc').textContent = trendDesc;
+      document.getElementById('orb-trend-indicator').className = `orb-trend-indicator ${trendClass}`;
+      document.getElementById('orb-temp-label').textContent = `${curTempFormatted} °C`;
+
+      // Vähäeleisen rajapyykin laskenta
+      updateSubtleForecast(sortedPrices, curIndex, curPrice, now);
+
+      // Kuvaajan ja aikajanan renderöinti
+      renderChartAndSchedule(sortedPrices, weatherMap, now);
+    }
+
+    /* =====================================================================
+       7. VÄHÄELEINEN ENNUSTE: MILLOIN HINTA MUUTTUU KALLIIKSI TAI HALVAKSI
+       ===================================================================== */
+    function updateSubtleForecast(sortedPrices, curIndex, curPrice, now) {
+      const textEl = document.getElementById('orb-subtle-text');
+      const dotEl = document.getElementById('orb-subtle-dot');
+
+      const futurePrices = sortedPrices.slice(curIndex + 1);
+
+      if (futurePrices.length === 0) {
+        textEl.textContent = 'Ei tulevia tuntihintoja tiedossa';
+        dotEl.className = 'orb-subtle-dot dot-neutral';
+        return;
+      }
+
+      const isCurrentlyCheap = curPrice < userCheapLimit;
+      const isCurrentlyExpensive = curPrice > userExpensiveLimit;
+
+      if (isCurrentlyCheap) {
+        const nextExpensive = futurePrices.find(p => p.price > userExpensiveLimit);
+
+        if (nextExpensive) {
+          const d = new Date(nextExpensive.startDate);
+          const dayPrefix = isSameDay(d, now) ? 'tänään' : 'huomenna';
+          const timeStr = `${String(d.getHours()).padStart(2, '0')}:00`;
+          textEl.textContent = `Kallista ${dayPrefix} klo ${timeStr} alkaen (${nextExpensive.price.toFixed(1)} snt)`;
+          dotEl.className = 'orb-subtle-dot dot-expensive';
+        } else {
+          const nextNormal = futurePrices.find(p => p.price >= userCheapLimit);
+          if (nextNormal) {
+            const d = new Date(nextNormal.startDate);
+            const dayPrefix = isSameDay(d, now) ? 'tänään' : 'huomenna';
+            const timeStr = `${String(d.getHours()).padStart(2, '0')}:00`;
+            textEl.textContent = `Pysyy halpana ${dayPrefix} klo ${timeStr} asti`;
+            dotEl.className = 'orb-subtle-dot dot-cheap';
+          } else {
+            textEl.textContent = `Pysyy edullisena koko tiedossa olevan ajan`;
+            dotEl.className = 'orb-subtle-dot dot-cheap';
+          }
+        }
+      } else {
+        const nextCheap = futurePrices.find(p => p.price < userCheapLimit);
+
+        if (nextCheap) {
+          const d = new Date(nextCheap.startDate);
+          const dayPrefix = isSameDay(d, now) ? 'tänään' : 'huomenna';
+          const timeStr = `${String(d.getHours()).padStart(2, '0')}:00`;
+          textEl.textContent = `Halpaa ${dayPrefix} klo ${timeStr} alkaen (${nextCheap.price.toFixed(1)} snt)`;
+          dotEl.className = 'orb-subtle-dot dot-cheap';
+        } else if (!isCurrentlyExpensive) {
+          const nextExpensive = futurePrices.find(p => p.price > userExpensiveLimit);
+          if (nextExpensive) {
+            const d = new Date(nextExpensive.startDate);
+            const dayPrefix = isSameDay(d, now) ? 'tänään' : 'huomenna';
+            const timeStr = `${String(d.getHours()).padStart(2, '0')}:00`;
+            textEl.textContent = `Kallista ${dayPrefix} klo ${timeStr} alkaen (${nextExpensive.price.toFixed(1)} snt)`;
+            dotEl.className = 'orb-subtle-dot dot-expensive';
+          } else {
+            textEl.textContent = `Hinta pysyy kohtuullisena tulevina tunteina`;
+            dotEl.className = 'orb-subtle-dot dot-neutral';
+          }
+        } else {
+          textEl.textContent = `Korkea hinta jatkuu tiedossa olevan jakson`;
+          dotEl.className = 'orb-subtle-dot dot-expensive';
+        }
+      }
+    }
+
+    function isSameDay(d1, d2) {
+      return d1.getFullYear() === d2.getFullYear() &&
+             d1.getMonth() === d2.getMonth() &&
+             d1.getDate() === d2.getDate();
+    }
+
+    /* =====================================================================
+       8. KAKSOISKUVAJA (CHART.JS) & AIKAJANAKORTIT
+       ===================================================================== */
+    function renderChartAndSchedule(prices, weatherMap, now) {
+      const labels = [];
+      const priceData = [];
+      const barColors = [];
+      const tempData = [];
+
+      const scheduleGrid = document.getElementById('schedule-grid');
+      scheduleGrid.innerHTML = '';
+
+      const filtered = prices.filter(p => {
+        const d = new Date(p.startDate);
+        const diffHours = (d - now) / 3600000;
+        return diffHours >= -4 && diffHours <= 36;
+      });
+
+      filtered.forEach(p => {
+        const start = new Date(p.startDate);
+        const hour = start.getHours();
+        const dateStr = start.toLocaleDateString('fi-FI', { weekday: 'short', day: 'numeric' });
+        const label = `${dateStr} klo ${hour}:00`;
+        labels.push(label);
+        priceData.push(p.price);
+
+        // Värikoodaus: Vihreä, Keltainen, Punainen
+        if (p.price < userCheapLimit) {
+          barColors.push('rgba(0, 255, 136, 0.85)');
+        } else if (p.price <= userExpensiveLimit) {
+          barColors.push('rgba(255, 196, 0, 0.85)');
+        } else {
+          barColors.push('rgba(255, 45, 85, 0.88)');
+        }
+
+        const key = start.toISOString().substring(0, 13);
+        const t = weatherMap[key] !== undefined ? weatherMap[key] : null;
+        tempData.push(t);
+
+        const isCurrent = Math.abs((start - now) / 3600000) < 0.8;
+        if ((start - now) > -3600000) {
+          const chip = document.createElement('div');
+          chip.className = `hour-chip ${isCurrent ? 'current-hour' : ''}`;
+          chip.innerHTML = `
+            <div class="hour-time">${start.toLocaleDateString('fi-FI', { weekday: 'short' })} ${hour}:00</div>
+            <div class="hour-price" style="color: ${p.price < userCheapLimit ? 'var(--color-cheap)' : (p.price <= userExpensiveLimit ? 'var(--color-normal)' : 'var(--color-expensive)')}">${p.price.toFixed(1)}</div>
+            <div class="hour-temp">${t !== null ? (t > 0 ? '+' + t.toFixed(0) : t.toFixed(0)) + '°C' : ''}</div>
+          `;
+          scheduleGrid.appendChild(chip);
+        }
+      });
+
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      const textColor = isDark ? '#f0f6fc' : '#0f172a';
+      const gridColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.07)';
+
+      const ctxChart = document.getElementById('priceChart').getContext('2d');
+
+      if (window.priceChartInstance) {
+        window.priceChartInstance.destroy();
+      }
+
+      window.priceChartInstance = new Chart(ctxChart, {
+        data: {
+          labels: labels,
+          datasets: [
+            {
+              type: 'bar',
+              label: 'Pörssisähkö (snt/kWh)',
+              data: priceData,
+              backgroundColor: barColors,
+              borderRadius: 6,
+              borderSkipped: false,
+              yAxisID: 'yElectricity',
+              order: 2
+            },
+            {
+              type: 'line',
+              label: 'Ulkolämpötila (°C)',
+              data: tempData,
+              borderColor: isDark ? '#00f0ff' : '#0284c7',
+              backgroundColor: 'transparent',
+              borderWidth: 2.5,
+              pointRadius: 2,
+              pointHoverRadius: 6,
+              tension: 0.35,
+              yAxisID: 'yWeather',
+              order: 1
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: {
+            mode: 'index',
+            intersect: false
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: isDark ? 'rgba(13, 20, 36, 0.95)' : 'rgba(255, 255, 255, 0.95)',
+              titleColor: textColor,
+              bodyColor: textColor,
+              borderColor: isDark ? 'rgba(0, 240, 255, 0.4)' : 'rgba(2, 132, 199, 0.3)',
+              borderWidth: 1,
+              padding: 12,
+              callbacks: {
+                label: function(context) {
+                  if (context.dataset.type === 'bar') {
+                    return ` Sähkö: ${context.parsed.y.toFixed(2)} snt/kWh`;
+                  } else {
+                    return ` Lämpötila: ${context.parsed.y.toFixed(1)} °C`;
+                  }
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: gridColor },
+              ticks: { color: textColor, maxRotation: 45, font: { size: 11 } }
+            },
+            yElectricity: {
+              type: 'linear',
+              position: 'left',
+              grid: { color: gridColor },
+              ticks: {
+                color: textColor,
+                callback: (val) => `${val} snt`
+              },
+              title: {
+                display: true,
+                text: 'snt / kWh',
+                color: textColor,
+                font: { size: 12, weight: '600' }
+              }
+            },
+            yWeather: {
+              type: 'linear',
+              position: 'right',
+              grid: { drawOnChartArea: false },
+              ticks: {
+                color: isDark ? '#00f0ff' : '#0284c7',
+                callback: (val) => `${val}°C`
+              },
+              title: {
+                display: true,
+                text: 'Lämpötila (°C)',
+                color: isDark ? '#00f0ff' : '#0284c7',
+                font: { size: 12, weight: '600' }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function updateChartTheme() {
+      if (!window.priceChartInstance) return;
+      const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      const textColor = isDark ? '#f0f6fc' : '#0f172a';
+      const gridColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.07)';
+
+      window.priceChartInstance.options.scales.x.grid.color = gridColor;
+      window.priceChartInstance.options.scales.x.ticks.color = textColor;
+      window.priceChartInstance.options.scales.yElectricity.grid.color = gridColor;
+      window.priceChartInstance.options.scales.yElectricity.ticks.color = textColor;
+      window.priceChartInstance.options.scales.yElectricity.title.color = textColor;
+
+      const weatherColor = isDark ? '#00f0ff' : '#0284c7';
+      window.priceChartInstance.options.scales.yWeather.ticks.color = weatherColor;
+      window.priceChartInstance.options.scales.yWeather.title.color = weatherColor;
+
+      window.priceChartInstance.data.datasets[1].borderColor = weatherColor;
+      window.priceChartInstance.update();
+    }
+
+    /* =====================================================================
+       9. PIKA-DEMOTILA (10 SEKUNTIA: EDULLINEN -> KOHTUULLINEN -> KALLIS)
+       ===================================================================== */
+    let isDemoRunning = false;
+    let demoTimer = null;
+    const demoBtn = document.getElementById('demo-btn');
+
+    function runDemoMode() {
+      if (isDemoRunning) return;
+      isDemoRunning = true;
+      demoBtn.classList.add('running');
+      demoBtn.textContent = '⏸ Demo käynnissä...';
+
+      // Keinotekoinen vuorokausiaineisto varttitunnin välein
+      const demoBaseDate = new Date();
+      demoBaseDate.setHours(0, 0, 0, 0);
+
+      // Luodaan 20 simuloitua testipistettä, jotka kattavat vihreän, keltaisen ja punaisen
+      const demoSteps = [
+        { hour: 3, min: 15, price: 3.2, temp: -2.1, desc: 'Yö: Erittäin halpaa' },
+        { hour: 4, min: 45, price: 4.5, temp: -2.4, desc: 'Yö: Edullista' },
+        { hour: 6, min: 30, price: 7.4, temp: -1.0, desc: 'Aamu: Nousemassa' },
+        { hour: 7, min: 15, price: 9.8, temp: 0.2, desc: 'Aamupiikki: Kohtuullinen' },
+        { hour: 8, min: 0, price: 13.2, temp: 1.1, desc: 'Aamuruuhka: Kohtuullinen' },
+        { hour: 8, min: 45, price: 17.6, temp: 2.0, desc: 'Huipputunti: Kallis' },
+        { hour: 9, min: 15, price: 21.4, temp: 2.8, desc: 'Huipputunti: Erittäin kallis' },
+        { hour: 11, min: 0, price: 14.2, temp: 4.1, desc: 'Keskipäivä: Kohtuullinen' },
+        { hour: 13, min: 30, price: 8.4, temp: 5.3, desc: 'Iltapäivä: Kohtuullinen' },
+        { hour: 15, min: 15, price: 6.8, temp: 4.8, desc: 'Iltapäivä: Edullista' },
+        { hour: 17, min: 45, price: 18.9, temp: 3.2, desc: 'Iltapiikki: Kallis' },
+        { hour: 19, min: 15, price: 12.1, temp: 2.0, desc: 'Ilta: Kohtuullinen' },
+        { hour: 21, min: 30, price: 5.1, temp: 0.5, desc: 'Yö: Edullista' }
+      ];
+
+      // Luodaan täysi aikajana demolle
+      const demoPrices = [];
+      demoSteps.forEach((st, idx) => {
+        const s = new Date(demoBaseDate);
+        s.setHours(st.hour, st.min, 0, 0);
+        const e = new Date(s.getTime() + 15 * 60000);
+        demoPrices.push({
+          price: st.price,
+          startDate: s.toISOString(),
+          endDate: e.toISOString()
+        });
+      });
+
+      let stepIndex = 0;
+      const stepDuration = 750; // 750ms per askel x 13 = n. 10 sekuntia
+
+      function executeNextDemoStep() {
+        if (stepIndex >= demoSteps.length) {
+          // Demo päättyi: palautetaan oikea tila
+          stopDemoMode();
+          return;
+        }
+
+        const step = demoSteps[stepIndex];
+        const simDate = new Date(demoBaseDate);
+        simDate.setHours(step.hour, step.min, 0, 0);
+
+        document.getElementById('live-time-status').textContent = `Demo: ${step.desc}`;
+
+        // Syötetään data dashboardille
+        processDashboardData(demoPrices, null, simDate);
+
+        stepIndex++;
+        demoTimer = setTimeout(executeNextDemoStep, stepDuration);
+      }
+
+      executeNextDemoStep();
+    }
+
+    function stopDemoMode() {
+      if (demoTimer) clearTimeout(demoTimer);
+      isDemoRunning = false;
+      demoBtn.classList.remove('running');
+      demoBtn.textContent = '▶ Demo (10s)';
+      fetchAllData();
+    }
+
+    demoBtn.addEventListener('click', () => {
+      if (isDemoRunning) {
+        stopDemoMode();
+      } else {
+        runDemoMode();
+      }
+    });
+
+    /* =====================================================================
+       10. AUTOMAATTINEN PÄIVITYS JA SEINÄTABLETIN YLLÄPITO
+       ===================================================================== */
+    // Päivityspainike käsin päivitykseen
+    document.getElementById('refresh-btn').addEventListener('click', fetchAllData);
+
+    // Ensimmäinen haku
+    fetchAllData();
+
+    // Säännöllinen taustapäivitys:
+    // 1. Haetaan uudet hinnat rajapinnasta 5 minuutin välein
+    setInterval(fetchAllData, 5 * 60 * 1000);
+
+    // 2. Tarkistetaan minuutin välein varttitunnin vaihtuminen, jotta mittari siirtyy heti uuteen hintaan
+    setInterval(() => {
+      if (!isDemoRunning && lastPrices.length > 0) {
+        processDashboardData(lastPrices, lastWeather);
+      }
+    }, 60 * 1000);
+  </script>
+</body>
+</html>
