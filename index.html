@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="fi" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Sähkö & Sää">
+  <title>Pörssisähkö & Sää Dashboard</title>
+
+  <!-- Google Fonts & Chart.js -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Projektin tyylitiedosto -->
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Taustan laitteistokiihdytetty virtapiirianimaatio -->
+  <canvas id="bgCanvas"></canvas>
+
+  <div class="app-container">
+    <!-- Yläpalkki -->
+    <header class="top-nav">
+      <div class="brand">
+        <div class="brand-dot" id="statusDot"></div>
+        <span class="brand-title">Pörssisähkö & Sää</span>
+        <span class="updated-badge" id="lastUpdatedBadge">Päivitetty: --:--</span>
+      </div>
+      <div class="nav-actions">
+        <button class="nav-btn primary-btn" id="viewToggleBtn" title="Vaihda näkymää">
+          <span class="btn-icon" id="viewToggleIcon">📊</span>
+          <span class="btn-text" id="viewToggleText">Dashboard</span>
+        </button>
+        <button class="nav-btn icon-btn" id="themeToggleBtn" title="Vaihda teemaa">☀️</button>
+        <button class="nav-btn icon-btn" id="settingsBtn" title="Asetukset">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Päänäkymät -->
+    <main class="main-content">
+      <!-- 1. SUNBURST -KELLOTAULUNÄKYMÄ -->
+      <section id="sunburstView" class="view-panel active">
+        <div class="sunburst-wrapper">
+          <svg id="sunburstSvg" viewBox="0 0 640 640" class="sunburst-dial"></svg>
+
+          <!-- Pallon ydinsisältö -->
+          <div class="center-orb" id="centerOrb">
+            <div class="orb-top-info">
+              <span class="orb-clock" id="orbClock">--:--</span>
+              <span class="orb-quarter" id="orbQuarter">15 min jakso</span>
+            </div>
+            <div class="orb-price-wrap">
+              <span class="orb-price-val" id="orbPriceVal">--.-</span>
+              <span class="orb-price-unit">snt/kWh</span>
+            </div>
+            <div class="orb-trend-pill" id="orbTrendPill">
+              <span class="trend-icon" id="orbTrendIcon">→</span>
+              <span class="trend-text" id="orbTrendText">Päivitetään...</span>
+            </div>
+            <div class="orb-weather-pill" id="orbWeatherPill">
+              <span id="orbWeatherIcon">🌤️</span>
+              <span id="orbWeatherText">--°C</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sunburst-legend">
+          <div class="legend-chip"><span class="legend-indicator dot-green"></span> Halpa (&lt; <span id="legendCheapLimit">8.0</span> snt)</div>
+          <div class="legend-chip"><span class="legend-indicator dot-yellow"></span> Normaali</div>
+          <div class="legend-chip"><span class="legend-indicator dot-red"></span> Kallis (&gt; <span id="legendExpensiveLimit">15.0</span> snt)</div>
+        </div>
+      </section>
+
+      <!-- 2. LAAJA DASHBOARD -NÄKYMÄ -->
+      <section id="dashboardView" class="view-panel">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Hinta nyt</span>
+            <div class="stat-val" id="dashPriceNow">--.- <small>snt</small></div>
+            <span class="stat-sub" id="dashPriceRank">-</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Päivän alin</span>
+            <div class="stat-val text-green" id="dashPriceMin">--.- <small>snt</small></div>
+            <span class="stat-sub" id="dashTimeMin">klo --:--</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Päivän ylin</span>
+            <div class="stat-val text-red" id="dashPriceMax">--.- <small>snt</small></div>
+            <span class="stat-sub" id="dashTimeMax">klo --:--</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Päivän keskiarvo</span>
+            <div class="stat-val" id="dashPriceAvg">--.- <small>snt</small></div>
+            <span class="stat-sub">24h keskiarvo</span>
+          </div>
+        </div>
+
+        <div class="charts-container">
+          <div class="chart-card">
+            <div class="chart-header">
+              <h3>Sähkön hinta (tänään & huomenna)</h3>
+              <span class="chart-tag">snt/kWh sis. ALV</span>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="priceChart"></canvas>
+            </div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-header">
+              <h3>Lämpötila & Sääennuste</h3>
+              <span class="chart-tag" id="weatherLocationTag">Helsinki</span>
+            </div>
+            <div class="chart-wrapper">
+              <canvas id="weatherChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Asetusmoduuli -->
+    <div class="modal-backdrop" id="settingsModal">
+      <div class="modal-window">
+        <div class="modal-header">
+          <h3>Dashboardin asetukset</h3>
+          <button class="modal-close-btn" id="closeSettingsBtn">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="setting-group">
+            <label for="inputCheapLimit">Halvan hinnan yläraja (snt/kWh)</label>
+            <input type="number" id="inputCheapLimit" step="0.5" value="8.0">
+            <small>Tämän rajan alittavat tunnit esitetään pastellinvihreänä.</small>
+          </div>
+          <div class="setting-group">
+            <label for="inputExpensiveLimit">Kalliin hinnan alaraja (snt/kWh)</label>
+            <input type="number" id="inputExpensiveLimit" step="0.5" value="15.0">
+            <small>Tämän rajan ylittävät tunnit esitetään korallinpunaisena.</small>
+          </div>
+          <div class="setting-group">
+            <label for="inputWeatherLoc">Sääpaikkakunta (Open-Meteo)</label>
+            <select id="inputWeatherLoc">
+              <option value="helsinki" selected>Helsinki</option>
+              <option value="tampere">Tampere</option>
+              <option value="turku">Turku</option>
+              <option value="oulu">Oulu</option>
+              <option value="kuopio">Kuopio</option>
+              <option value="jyvaskyla">Jyväskylä</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" id="resetSettingsBtn">Palauta oletukset</button>
+          <button class="btn btn-primary" id="saveSettingsBtn">Tallenna muutokset</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sovelluksen JavaScript-moduulit -->
+  <script src="js/api.js"></script>
+  <script src="js/sunburst.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
