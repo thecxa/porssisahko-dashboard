@@ -4,8 +4,9 @@
  * Geometria (viewBox 640, keskipiste 320,320):
  *  - keskipallo (HTML) säde ~125
  *  - hintasäteet alkavat r=148 ja päättyvät hinnan mukaiseen sädekohtaan (PRICE_R0..PRICE_R1)
- *  - kiertoradat sijaitsevat samalla hinta-asteikolla kuin säteet: vihreä = halvan hinnan raja,
- *    punainen = kalliin hinnan raja. Raja siirtyy, kun käyttäjä muuttaa rajoja asetuksista.
+ *  - rajat merkitään pyrstötähdillä, jotka kiertävät samalla hinta-asteikolla kuin säteet:
+ *    vihreä = halvan hinnan raja, punainen = kalliin hinnan raja. Rata siirtyy, kun käyttäjä muuttaa rajoja.
+ *    Kiertoratoja ei piirretä näkyviin; pyrstö on noin puolen kierroksen mittainen.
  *  - kellonajat ulkokehällä (HOUR_LABEL_R) ja viisarin pää (HAND_R) yltää lähes niihin
  */
 
@@ -32,28 +33,61 @@ const SunburstRenderer = {
     this.startSatelliteLoop();
   },
 
-  // Satelliittien sijainti kiertoradalla ajan funktiona (vihreä myötäpäivään, punainen vastapäivään)
-  satellitePos(radius, periodMs, reverse) {
-    const frac = (Date.now() / periodMs) % 1;
-    const angle = (reverse ? -frac : frac) * 2 * Math.PI;
-    return { x: this.CX + radius * Math.cos(angle), y: this.CY + radius * Math.sin(angle) };
+  // Pyrstötähden pyrstö: TAIL_SEGS kaarta, yhteensä noin puoli kierrosta, himmenee ja ohenee loppua kohti
+  TAIL_SEGS: 30,
+  TAIL_SPAN: Math.PI,
+
+  arcPath(r, a1, a2, sweep) {
+    const x1 = this.CX + r * Math.cos(a1), y1 = this.CY + r * Math.sin(a1);
+    const x2 = this.CX + r * Math.cos(a2), y2 = this.CY + r * Math.sin(a2);
+    return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 0 ${sweep} ${x2.toFixed(2)} ${y2.toFixed(2)}`;
   },
 
-  // Liikuttaa satelliitteja jatkuvasti ilman koko kellotaulun uudelleenpiirtoa
+  /** Piirtää yhden pyrstötähden (pää + pyrstö) annetulle radalle; dir 1 = myötäpäivään, -1 = vastapäivään */
+  updateComet(els, radius, periodMs, dir) {
+    if (!els || !els.head) return;
+    const frac = (Date.now() / periodMs) % 1;
+    const a = dir * frac * 2 * Math.PI;
+    const px = this.CX + radius * Math.cos(a), py = this.CY + radius * Math.sin(a);
+    els.head.setAttribute('cx', px);
+    els.head.setAttribute('cy', py);
+    els.halo.setAttribute('cx', px);
+    els.halo.setAttribute('cy', py);
+    const step = this.TAIL_SPAN / this.TAIL_SEGS;
+    const sweep = dir === 1 ? 0 : 1;      // pyrstö on pään takana
+    els.segs.forEach((seg, i) => {
+      const a1 = a - dir * i * step;
+      const a2 = a - dir * (i + 1) * step;
+      seg.setAttribute('d', this.arcPath(radius, a1, a2, sweep));
+    });
+  },
+
+  cometElements(prefix) {
+    return {
+      head: document.getElementById(prefix + 'Head'),
+      halo: document.getElementById(prefix + 'Halo'),
+      segs: Array.from({ length: this.TAIL_SEGS }, (_, i) => document.getElementById(`${prefix}T${i}`))
+    };
+  },
+
+  /** SVG-merkintä yhdelle pyrstötähdelle: pyrstösegmentit (vaihtuva opasiteetti ja paksuus), hehku ja pää */
+  cometMarkup(prefix, color) {
+    let out = '';
+    for (let i = 0; i < this.TAIL_SEGS; i++) {
+      const f = 1 - i / this.TAIL_SEGS;
+      out += `<path id="${prefix}T${i}" class="comet-tail" stroke="${color}" stroke-width="${(0.8 + 5.2 * f).toFixed(2)}" opacity="${(0.9 * Math.pow(f, 1.6)).toFixed(3)}" />`;
+    }
+    out += `<circle id="${prefix}Halo" r="12" fill="${color}" opacity="0.22" class="comet-halo" />`;
+    out += `<circle id="${prefix}Head" r="6.5" fill="${color}" class="satellite" />`;
+    return out;
+  },
+
+  // Liikuttaa pyrstötähtiä jatkuvasti ilman koko kellotaulun uudelleenpiirtoa
   startSatelliteLoop() {
     const step = () => {
-      const g = document.getElementById('satGreen');
-      const r = document.getElementById('satRed');
-      if (g) {
-        const p = this.satellitePos(this.orbitR.green, 24000, false);
-        g.setAttribute('cx', p.x);
-        g.setAttribute('cy', p.y);
-      }
-      if (r) {
-        const p = this.satellitePos(this.orbitR.red, 38000, true);
-        r.setAttribute('cx', p.x);
-        r.setAttribute('cy', p.y);
-      }
+      if (!this._comets) this._comets = { green: this.cometElements('cmG'), red: this.cometElements('cmR') };
+      this.updateComet(this._comets.green, this.orbitR.green, 24000, 1);
+      this.updateComet(this._comets.red, this.orbitR.red, 38000, -1);
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -189,21 +223,14 @@ const SunburstRenderer = {
 
     let svg = '';
 
-    // 1. Kiertoradat (halvan ja kalliin hinnan rajat samalla asteikolla kuin säteet) + hover-alueet
+    // 1. Rajojen hover-alueet (näkymättömät renkaat rajojen säteillä) ja pyrstötähdet, jotka merkitsevät rajat
     svg += `
-      <circle cx="${cx}" cy="${cy}" r="${this.orbitR.green}" class="orbit-path orbit-green" />
-      <circle cx="${cx}" cy="${cy}" r="${this.orbitR.red}" class="orbit-path orbit-red" />
       <circle cx="${cx}" cy="${cy}" r="${this.orbitR.green}" class="hit-area" data-limit="cheap" />
       <circle cx="${cx}" cy="${cy}" r="${this.orbitR.red}" class="hit-area" data-limit="expensive" />
     `;
-
-    // 2. Satelliitit (animaatio päivittää sijainnin jatkuvasti)
-    const gp = this.satellitePos(this.orbitR.green, 24000, false);
-    const rp = this.satellitePos(this.orbitR.red, 38000, true);
-    svg += `
-      <circle id="satGreen" cx="${gp.x}" cy="${gp.y}" r="4.5" fill="var(--color-cheap)" class="satellite" />
-      <circle id="satRed" cx="${rp.x}" cy="${rp.y}" r="4.5" fill="var(--color-expensive)" class="satellite" />
-    `;
+    svg += this.cometMarkup('cmG', 'var(--color-cheap)');
+    svg += this.cometMarkup('cmR', 'var(--color-expensive)');
+    this._comets = null;   // elementit luodaan uudelleen -> haetaan viitteet uudelleen
 
     // 3. Tuntisäteet, hintanumerot ja kellonajat
     hours.forEach(h => {

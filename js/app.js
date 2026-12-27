@@ -375,7 +375,18 @@ const App = {
     }
 
     orb.style.borderColor = themeColor;
-    orb.style.boxShadow = price !== null ? `0 0 35px ${themeColor}40` : '';
+    // Hintaluku saa värin käyttäjän rajojen mukaan: vihreä (halpa), keltainen (normaali), punainen (kallis)
+    const priceEl = document.getElementById('orbPriceVal');
+    if (price !== null) {
+      const glow = `color-mix(in srgb, ${themeColor} 35%, transparent)`;
+      orb.style.boxShadow = `0 0 35px ${glow}`;
+      priceEl.style.color = themeColor;
+      priceEl.style.textShadow = `0 0 22px ${glow}`;
+    } else {
+      orb.style.boxShadow = '';
+      priceEl.style.color = '';
+      priceEl.style.textShadow = '';
+    }
 
     // Trendi seuraavaan hintajaksoon
     const nextItem = PriceUtil.nextSlot(this.state.prices, slot);
