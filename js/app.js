@@ -7,9 +7,11 @@ const App = {
     prices: [],
     weather: null,
     currentPrice: null,
+    rawPrices: [],          // pörssihinta sellaisenaan (sis. ALV)
+    margin: 0,              // sähköyhtiön marginaali snt/kWh (sis. ALV), lisätään hintaan
     cheapLimit: 8.0,
     expensiveLimit: 15.0,
-    weatherLoc: 'helsinki',
+    weatherLoc: 'helsinki', // esivalinnan avain tai oma sijainti {name, lat, lon}
     activeView: 'sunburst' // 'sunburst' | 'dashboard'
   },
 
@@ -33,22 +35,56 @@ const App = {
     const savedCheap = localStorage.getItem('cheapLimit');
     const savedExpensive = localStorage.getItem('expensiveLimit');
     const savedLoc = localStorage.getItem('weatherLoc');
+    const savedMargin = parseFloat(localStorage.getItem('margin'));
+
+    if (Number.isFinite(savedMargin) && savedMargin >= 0) this.state.margin = savedMargin;
 
     if (savedCheap) this.state.cheapLimit = parseFloat(savedCheap);
     if (savedExpensive) this.state.expensiveLimit = parseFloat(savedExpensive);
-    if (savedLoc) this.state.weatherLoc = savedLoc;
+    if (savedLoc) this.state.weatherLoc = this.parseSavedLocation(savedLoc);
 
+    document.getElementById('inputMargin').value = this.state.margin;
     document.getElementById('inputCheapLimit').value = this.state.cheapLimit;
     document.getElementById('inputExpensiveLimit').value = this.state.expensiveLimit;
-    document.getElementById('inputWeatherLoc').value = this.state.weatherLoc;
+    this._customLoc = typeof this.state.weatherLoc === 'object' ? this.state.weatherLoc : null;
+    this.syncLocationSelect(this.state.weatherLoc);
+    this.updateLegend();
+  },
+
+  updateLegend() {
     document.getElementById('legendCheapLimit').textContent = this.state.cheapLimit.toFixed(1);
     document.getElementById('legendExpensiveLimit').textContent = this.state.expensiveLimit.toFixed(1);
+  },
+
+  /** Laskee näytettävät hinnat: pörssihinta + sähköyhtiön marginaali. Kaikki näkymät käyttävät state.prices-listaa. */
+  applyMargin() {
+    const m = this.state.margin || 0;
+    this.state.prices = this.state.rawPrices.map(p => (m ? { ...p, price: Number((p.price + m).toFixed(3)) } : p));
+    const withMargin = m > 0;
+    document.getElementById('orbPriceUnit').textContent = withMargin ? 'snt/kWh (sis. marginaali)' : 'snt/kWh';
+    document.getElementById('priceChartTag').textContent = withMargin ? `snt/kWh sis. ALV + marginaali ${PriceUtil.fmt(m)}` : 'snt/kWh sis. ALV';
   },
 
   bindEvents() {
     // Näkymän vaihto
     document.getElementById('viewToggleBtn').addEventListener('click', () => {
       this.toggleView();
+    });
+
+    // Sääsijainnin haku ja laitteen sijainti
+    const searchInput = document.getElementById('weatherSearchInput');
+    document.getElementById('weatherSearchBtn').addEventListener('click', () => this.searchWeatherLocation());
+    searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); this.searchWeatherLocation(); } });
+    document.getElementById('weatherGeoBtn').addEventListener('click', () => this.useDeviceLocation());
+
+    // Palauta oletukset (lomakkeeseen; tallentuu vasta Tallenna-painikkeella)
+    document.getElementById('resetSettingsBtn').addEventListener('click', () => {
+      document.getElementById('inputMargin').value = 0;
+      document.getElementById('inputCheapLimit').value = 8.0;
+      document.getElementById('inputExpensiveLimit').value = 15.0;
+      this._customLoc = null;
+      this.syncLocationSelect('helsinki');
+      document.getElementById('weatherSearchResults').innerHTML = '';
     });
 
     // Kokoruutunäkymä (kellotaulu)
@@ -74,19 +110,32 @@ const App = {
 
     // Asetusikkuna
     const modal = document.getElementById('settingsModal');
-    document.getElementById('settingsBtn').addEventListener('click', () => modal.classList.add('active'));
+    document.getElementById('settingsBtn').addEventListener('click', () => {
+      document.getElementById('weatherSearchResults').innerHTML = '';
+      document.getElementById('weatherSearchStatus').textContent = 'Valitse listasta, hae mikä tahansa paikkakunta tai käytä laitteen sijaintia (📍).';
+      modal.classList.add('active');
+    });
     document.getElementById('closeSettingsBtn').addEventListener('click', () => modal.classList.remove('active'));
 
     document.getElementById('saveSettingsBtn').addEventListener('click', () => {
+      const margin = parseFloat(document.getElementById('inputMargin').value);
+      this.state.margin = Number.isFinite(margin) && margin >= 0 ? margin : 0;
       this.state.cheapLimit = parseFloat(document.getElementById('inputCheapLimit').value) || 8.0;
       this.state.expensiveLimit = parseFloat(document.getElementById('inputExpensiveLimit').value) || 15.0;
-      this.state.weatherLoc = document.getElementById('inputWeatherLoc').value;
+      const selected = document.getElementById('inputWeatherLoc').value;
+      this.state.weatherLoc = (selected === 'custom' && this._customLoc) ? this._customLoc : (selected === 'custom' ? 'helsinki' : selected);
 
+      localStorage.setItem('margin', this.state.margin);
       localStorage.setItem('cheapLimit', this.state.cheapLimit);
       localStorage.setItem('expensiveLimit', this.state.expensiveLimit);
-      localStorage.setItem('weatherLoc', this.state.weatherLoc);
+      localStorage.setItem('weatherLoc', typeof this.state.weatherLoc === 'object' ? JSON.stringify(this.state.weatherLoc) : this.state.weatherLoc);
 
       modal.classList.remove('active');
+      // Marginaali ja rajat näkyvät heti; sää ja hinnat haetaan lisäksi uudelleen
+      this.updateLegend();
+      this.applyMargin();
+      this._chartKey = null;
+      this.updateClockAndUI();
       this.refreshData();
     });
   },
@@ -166,6 +215,84 @@ const App = {
     if (this._wakeLock) { this._wakeLock.release().catch(() => {}); this._wakeLock = null; }
   },
 
+  parseSavedLocation(raw) {
+    if (raw && raw.startsWith('{')) {
+      try {
+        const o = JSON.parse(raw);
+        if (Number.isFinite(Number(o.lat)) && Number.isFinite(Number(o.lon))) return o;
+      } catch (e) { /* virheellinen arvo -> oletus */ }
+      return 'helsinki';
+    }
+    return raw;
+  },
+
+  /** Päivittää sijaintivalikon: oma sijainti lisätään valikkoon omana vaihtoehtonaan */
+  syncLocationSelect(loc) {
+    const select = document.getElementById('inputWeatherLoc');
+    const old = select.querySelector('option[value="custom"]');
+    if (old) old.remove();
+    if (loc && typeof loc === 'object') {
+      const opt = document.createElement('option');
+      opt.value = 'custom';
+      opt.textContent = `📍 ${loc.name}`;
+      select.appendChild(opt);
+      select.value = 'custom';
+    } else {
+      select.value = loc || 'helsinki';
+    }
+  },
+
+  setCustomLocation(loc) {
+    this._customLoc = loc;
+    this.syncLocationSelect(loc);
+    document.getElementById('weatherSearchResults').innerHTML = '';
+    document.getElementById('weatherSearchStatus').textContent = `Valittu: ${loc.name}. Paina Tallenna muutokset.`;
+  },
+
+  async searchWeatherLocation() {
+    const status = document.getElementById('weatherSearchStatus');
+    const box = document.getElementById('weatherSearchResults');
+    const q = document.getElementById('weatherSearchInput').value;
+    box.innerHTML = '';
+    if (q.trim().length < 2) { status.textContent = 'Kirjoita vähintään kaksi merkkiä.'; return; }
+    status.textContent = 'Haetaan...';
+    try {
+      const results = await ApiService.searchLocations(q);
+      if (results.length === 0) { status.textContent = 'Ei hakutuloksia.'; return; }
+      status.textContent = 'Valitse paikkakunta:';
+      results.forEach(r => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'loc-result';
+        btn.textContent = r.name;
+        if (r.detail) {
+          const d = document.createElement('small');
+          d.textContent = r.detail;
+          btn.appendChild(d);
+        }
+        btn.addEventListener('click', () => this.setCustomLocation({ name: r.name, lat: r.lat, lon: r.lon }));
+        box.appendChild(btn);
+      });
+    } catch (err) {
+      status.textContent = 'Haku epäonnistui. Tarkista verkkoyhteys.';
+    }
+  },
+
+  useDeviceLocation() {
+    const status = document.getElementById('weatherSearchStatus');
+    if (!navigator.geolocation) { status.textContent = 'Laite ei tue paikannusta.'; return; }
+    status.textContent = 'Haetaan sijaintia...';
+    navigator.geolocation.getCurrentPosition(
+      pos => this.setCustomLocation({
+        name: 'Oma sijainti',
+        lat: Number(pos.coords.latitude.toFixed(4)),
+        lon: Number(pos.coords.longitude.toFixed(4))
+      }),
+      () => { status.textContent = 'Sijaintia ei saatu (lupa evätty tai ei saatavilla).'; },
+      { timeout: 10000, maximumAge: 600000 }
+    );
+  },
+
   toggleView() {
     const sunburst = document.getElementById('sunburstView');
     const dash = document.getElementById('dashboardView');
@@ -200,13 +327,15 @@ const App = {
       ApiService.fetchWeather(this.state.weatherLoc)
     ]);
 
-    this.state.prices = prices;
+    this.state.rawPrices = prices;
+    this.applyMargin();
     this.state.weather = weather;
 
     const now = new Date();
     this._lastRefresh = Date.now();
 
     this.updateClockAndUI();
+    if (this.state.activeView === 'dashboard' && weather) DashboardRenderer.renderWeatherChart(weather);
 
     statusDot.style.opacity = '1';
     document.getElementById('lastUpdatedBadge').textContent = `Päivitetty: ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
@@ -260,7 +389,9 @@ const App = {
 
     // Sää
     if (this.state.weather) {
-      document.getElementById('orbWeatherText').textContent = `${this.state.weather.currentTemp}°C ${this.state.weather.cityName}`;
+      const t = this.state.weather.currentTemp;
+      document.getElementById('orbWeatherText').textContent = `${t === null ? '--' : t}°C ${this.state.weather.cityName}`;
+      document.getElementById('weatherLocationTag').textContent = this.state.weather.cityName;
     }
 
     // Päivitetään Sunburst ja Dashboard

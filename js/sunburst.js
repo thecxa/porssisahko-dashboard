@@ -1,12 +1,34 @@
 /**
- * SUNBURST.JS - 12h kellotaulu, kiertoradat ja viisari
+ * SUNBURST.JS - 12h kellotaulu, kiertoradat, viisari ja hintojen hover-vihjeet
+ *
+ * Geometria (viewBox 640, keskipiste 320,320):
+ *  - keskipallo (HTML) säde ~125
+ *  - hintasäteet alkavat r=148 ja päättyvät hinnan mukaiseen sädekohtaan (PRICE_R0..PRICE_R1)
+ *  - kiertoradat sijaitsevat samalla hinta-asteikolla kuin säteet: vihreä = halvan hinnan raja,
+ *    punainen = kalliin hinnan raja. Raja siirtyy, kun käyttäjä muuttaa rajoja asetuksista.
+ *  - kellonajat ulkokehällä (HOUR_LABEL_R) ja viisarin pää (HAND_R) yltää lähes niihin
  */
 
 const SunburstRenderer = {
   svg: null,
+  tooltip: null,
+  tipTimer: null,
+  hourInfo: {},                       // target24h -> { start, price, slots[] }
+  limits: { cheap: 8, expensive: 15 },
+  orbitR: { green: 190, red: 215 },   // päivitetään joka piirrossa
+
+  CX: 320,
+  CY: 320,
+  RAY_START: 148,
+  PRICE_R0: 162,                      // hinta 0 snt -> tähän säteeseen
+  PRICE_R1: 244,                      // asteikon ylin hinta -> tähän säteeseen
+  HAND_R: 268,
+  HOUR_LABEL_R: 294,
 
   init(svgElement) {
     this.svg = svgElement;
+    this.createTooltip();
+    this.bindHover();
     this.startSatelliteLoop();
   },
 
@@ -14,7 +36,7 @@ const SunburstRenderer = {
   satellitePos(radius, periodMs, reverse) {
     const frac = (Date.now() / periodMs) % 1;
     const angle = (reverse ? -frac : frac) * 2 * Math.PI;
-    return { x: 320 + radius * Math.cos(angle), y: 320 + radius * Math.sin(angle) };
+    return { x: this.CX + radius * Math.cos(angle), y: this.CY + radius * Math.sin(angle) };
   },
 
   // Liikuttaa satelliitteja jatkuvasti ilman koko kellotaulun uudelleenpiirtoa
@@ -23,12 +45,12 @@ const SunburstRenderer = {
       const g = document.getElementById('satGreen');
       const r = document.getElementById('satRed');
       if (g) {
-        const p = this.satellitePos(205, 24000, false);
+        const p = this.satellitePos(this.orbitR.green, 24000, false);
         g.setAttribute('cx', p.x);
         g.setAttribute('cy', p.y);
       }
       if (r) {
-        const p = this.satellitePos(255, 38000, true);
+        const p = this.satellitePos(this.orbitR.red, 38000, true);
         r.setAttribute('cx', p.x);
         r.setAttribute('cy', p.y);
       }
@@ -36,6 +58,92 @@ const SunburstRenderer = {
     };
     requestAnimationFrame(step);
   },
+
+  /** Hinta -> säde samalla asteikolla sekä säteille että kiertoradoille */
+  priceToRadius(price, scaleMax) {
+    const t = Math.max(0, Math.min(1, price / scaleMax));
+    return this.PRICE_R0 + (this.PRICE_R1 - this.PRICE_R0) * t;
+  },
+
+  // ---------------------------------------------------------------- hover-vihje
+
+  createTooltip() {
+    this.tooltip = document.createElement('div');
+    this.tooltip.className = 'sunburst-tooltip';
+    this.tooltip.setAttribute('role', 'tooltip');
+    document.body.appendChild(this.tooltip);
+  },
+
+  bindHover() {
+    const show = e => {
+      const target = e.target.closest && e.target.closest('[data-hour],[data-limit]');
+      if (!target) { this.hideTip(); return; }
+      this.tooltip.innerHTML = target.dataset.hour !== undefined
+        ? this.hourTipHtml(Number(target.dataset.hour))
+        : this.limitTipHtml(target.dataset.limit);
+      this.placeTip(e.clientX, e.clientY);
+      this.tooltip.classList.add('visible');
+      clearTimeout(this.tipTimer);
+      // Kosketuslaitteilla vihje piilotetaan hetken kuluttua (ei hover-poistumista)
+      if (e.pointerType && e.pointerType !== 'mouse') {
+        this.tipTimer = setTimeout(() => this.hideTip(), 4000);
+      }
+    };
+    this.svg.addEventListener('pointermove', show);
+    this.svg.addEventListener('pointerdown', show);
+    this.svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') this.hideTip(); });
+  },
+
+  hideTip() {
+    clearTimeout(this.tipTimer);
+    this.tooltip.classList.remove('visible');
+  },
+
+  placeTip(x, y) {
+    const tip = this.tooltip;
+    const w = tip.offsetWidth || 180;
+    const h = tip.offsetHeight || 70;
+    let left = x - w / 2;
+    let top = y - h - 18;
+    left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
+    if (top < 8) top = y + 22;     // ei mahdu ylös -> näytetään kohdistimen alla
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  },
+
+  classify(price) {
+    if (price >= this.limits.expensive) return { cls: 'expensive', text: 'Kallis' };
+    if (price >= this.limits.cheap) return { cls: 'moderate', text: 'Normaali' };
+    return { cls: 'cheap', text: 'Halpa' };
+  },
+
+  hourTipHtml(hour) {
+    const info = this.hourInfo[hour];
+    const pad = n => String(n).padStart(2, '0');
+    const range = `${pad(hour)}:00 – ${pad((hour + 1) % 24)}:00`;
+    const nowTag = hour === new Date().getHours() ? ' <span class="tip-now">nyt</span>' : '';
+    if (!info) return `<div class="tip-title">klo ${range}${nowTag}</div><div class="tip-sub">Ei hintatietoa</div>`;
+
+    const c = this.classify(info.price);
+    let html = `<div class="tip-title">klo ${range}${nowTag}</div>` +
+      `<div class="tip-price tip-${c.cls}">${PriceUtil.fmt(info.price)} <small>snt/kWh</small></div>` +
+      `<div class="tip-sub">${c.text}${info.slots.length > 1 ? ' · tunnin keskiarvo' : ''}</div>`;
+    if (info.slots.length > 1) {
+      html += '<div class="tip-quarters">' + info.slots.map(s =>
+        `<span><b>${PriceUtil.time(s.startTime)}</b> ${PriceUtil.fmt(s.price)}</span>`).join('') + '</div>';
+    }
+    return html;
+  },
+
+  limitTipHtml(which) {
+    const cheap = which === 'cheap';
+    const v = cheap ? this.limits.cheap : this.limits.expensive;
+    return `<div class="tip-title">${cheap ? 'Halvan hinnan yläraja' : 'Kalliin hinnan alaraja'}</div>` +
+      `<div class="tip-price tip-${cheap ? 'cheap' : 'expensive'}">${PriceUtil.fmt(v)} <small>snt/kWh</small></div>` +
+      '<div class="tip-sub">Muutettavissa asetuksista ⚙️</div>';
+  },
+
+  // ---------------------------------------------------------------- piirto
 
   /**
    * Piirtää Sunburst-kellotaulun nykyisillä hinnoilla ja rajoilla
@@ -46,118 +154,102 @@ const SunburstRenderer = {
     const now = new Date();
     const currentHour = now.getHours();
     const currentMinutes = now.getMinutes();
+    const cx = this.CX, cy = this.CY;
+    this.limits = { cheap: cheapLimit, expensive: expensiveLimit };
 
-    // Perusgeometria: Keskipiste (320, 320)
-    const cx = 320, cy = 320;
-    const innerRadius = 142;
-    const greenOrbitRadius = 205;
-    const redOrbitRadius = 255;
-    const handRadius = 282;
+    // Tuntikeskiarvot tämän päivän tunneille (data voi olla 15 min tarkkuudella)
+    const sameDay = d => d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    const hourly = PriceUtil.hourlyAverages(prices).filter(h => sameDay(h.startTime));
+    const todaySlots = prices.filter(p => sameDay(p.startTime));
 
-    // Kellotaulun säteet ovat tuntikeskiarvoja (data voi olla 15 min tarkkuudella)
-    const hourly = PriceUtil.hourlyAverages(prices).filter(h =>
-      h.startTime.getFullYear() === now.getFullYear() &&
-      h.startTime.getMonth() === now.getMonth() &&
-      h.startTime.getDate() === now.getDate());
+    // Kellotaulun 12 tuntia: aamupuoli (0–11) tai iltapuoli (12–23)
+    const hours = [];
+    for (let clockHour = 1; clockHour <= 12; clockHour++) {
+      const target24h = (currentHour < 12) ? (clockHour === 12 ? 0 : clockHour) : (clockHour === 12 ? 12 : clockHour + 12);
+      const item = hourly.find(h => h.startTime.getHours() === target24h);
+      hours.push({ clockHour, target24h, price: item ? item.price : null });
+    }
 
-    let svgHtml = '';
+    // Yhteinen hinta-asteikko: rajat ja säteet samalla akselilla.
+    const maxShown = Math.max(0, ...hours.map(h => (h.price === null ? 0 : h.price)));
+    const scaleMax = Math.max(expensiveLimit * 1.4, Math.ceil(maxShown), 1);
+    const greenR = this.priceToRadius(cheapLimit, scaleMax);
+    const redR = this.priceToRadius(Math.max(expensiveLimit, cheapLimit), scaleMax);
+    this.orbitR = { green: greenR, red: Math.max(redR, greenR + 6) };
 
-    // 1. Kiertoradat (Halpa ja kallis raja)
-    svgHtml += `
-      <circle cx="${cx}" cy="${cy}" r="${greenOrbitRadius}" class="orbit-path orbit-green" />
-      <circle cx="${cx}" cy="${cy}" r="${redOrbitRadius}" class="orbit-path orbit-red" />
+    // Hover-tiedot
+    this.hourInfo = {};
+    hours.forEach(h => {
+      if (h.price === null) return;
+      this.hourInfo[h.target24h] = {
+        price: h.price,
+        slots: todaySlots.filter(p => p.startTime.getHours() === h.target24h)
+      };
+    });
+
+    let svg = '';
+
+    // 1. Kiertoradat (halvan ja kalliin hinnan rajat samalla asteikolla kuin säteet) + hover-alueet
+    svg += `
+      <circle cx="${cx}" cy="${cy}" r="${this.orbitR.green}" class="orbit-path orbit-green" />
+      <circle cx="${cx}" cy="${cy}" r="${this.orbitR.red}" class="orbit-path orbit-red" />
+      <circle cx="${cx}" cy="${cy}" r="${this.orbitR.green}" class="hit-area" data-limit="cheap" />
+      <circle cx="${cx}" cy="${cy}" r="${this.orbitR.red}" class="hit-area" data-limit="expensive" />
     `;
 
-    // 2. Kiertoradan satelliitit (Animoidut pallot)
-    const gp = this.satellitePos(greenOrbitRadius, 24000, false);
-    const rp = this.satellitePos(redOrbitRadius, 38000, true);
-
-    svgHtml += `
+    // 2. Satelliitit (animaatio päivittää sijainnin jatkuvasti)
+    const gp = this.satellitePos(this.orbitR.green, 24000, false);
+    const rp = this.satellitePos(this.orbitR.red, 38000, true);
+    svg += `
       <circle id="satGreen" cx="${gp.x}" cy="${gp.y}" r="4.5" fill="var(--color-cheap)" class="satellite" />
       <circle id="satRed" cx="${rp.x}" cy="${rp.y}" r="4.5" fill="var(--color-expensive)" class="satellite" />
     `;
 
-    // 3. Tuntipylväät (12 tunnin kellotaululla)
-    // Mapataan 12 kellotaulun tuntia: 12 ylhäällä, 1, 2, 3 oikealla jne.
-    for (let clockHour = 1; clockHour <= 12; clockHour++) {
-      // Kulma kellotaululla: klo 12 = -90 deg
-      const angleDeg = (clockHour * 30) - 90;
-      const angleRad = (angleDeg * Math.PI) / 180;
+    // 3. Tuntisäteet, hintanumerot ja kellonajat
+    hours.forEach(h => {
+      const angleRad = ((h.clockHour * 30 - 90) * Math.PI) / 180;
+      const cos = Math.cos(angleRad), sin = Math.sin(angleRad);
+      const isCurrent = h.target24h === currentHour;
+      const opacity = isCurrent ? 1 : (h.target24h < currentHour ? 0.4 : 0.9);
+      const price = h.price;
 
-      // Etsitään vastaava hinta
-      const target24h = (currentHour < 12) ? (clockHour === 12 ? 0 : clockHour) : (clockHour === 12 ? 12 : clockHour + 12);
-      const priceItem = hourly.find(h => h.startTime.getHours() === target24h);
-      const priceVal = priceItem ? priceItem.price : null;
+      if (price !== null) {
+        let color = 'var(--color-cheap)';
+        if (price >= expensiveLimit) color = 'var(--color-expensive)';
+        else if (price >= cheapLimit) color = 'var(--color-moderate)';
 
-      // Säteiden pituus lasketaan suhteessa kiertoratoihin
-      let rayLen = greenOrbitRadius - 10;
-      let rayColor = 'var(--color-cheap)';
+        // Säteen pituus on suoraan hinnan mukainen (sama asteikko kuin kiertoradoilla)
+        const end = Math.max(this.priceToRadius(price, scaleMax), this.RAY_START + 12);
+        svg += `<line x1="${cx + this.RAY_START * cos}" y1="${cy + this.RAY_START * sin}" x2="${cx + end * cos}" y2="${cy + end * sin}"
+                      stroke="${color}" stroke-width="${isCurrent ? 9 : 5}" stroke-linecap="round" opacity="${opacity}" />`;
 
-      if (priceVal !== null && priceVal >= expensiveLimit) {
-        rayColor = 'var(--color-expensive)';
-        rayLen = redOrbitRadius + 14;
-      } else if (priceVal !== null && priceVal >= cheapLimit) {
-        rayColor = 'var(--color-moderate)';
-        rayLen = greenOrbitRadius + 22;
+        // Hintanumero säteen päässä
+        const lr = end + 15;
+        svg += `<text x="${cx + lr * cos}" y="${cy + lr * sin}" fill="${color}" font-size="11" font-family="var(--font-mono)"
+                      font-weight="600" text-anchor="middle" dominant-baseline="central" opacity="${opacity}">${PriceUtil.fmt(price)}</text>`;
       }
 
-      const x1 = cx + innerRadius * Math.cos(angleRad);
-      const y1 = cy + innerRadius * Math.sin(angleRad);
-      const x2 = cx + rayLen * Math.cos(angleRad);
-      const y2 = cy + rayLen * Math.sin(angleRad);
+      // Kellonaika ulkokehällä: isompi ja selkeämpi, kuluva tunti korostettu
+      const hx = cx + this.HOUR_LABEL_R * cos;
+      const hy = cy + this.HOUR_LABEL_R * sin;
+      svg += `<text x="${hx}" y="${hy}" class="hour-label${isCurrent ? ' current' : ''}" text-anchor="middle" dominant-baseline="central">${h.target24h}</text>`;
 
-      // Onko kyseessä kuluva tunti?
-      const isCurrent = (target24h === currentHour);
-      const strokeWidth = isCurrent ? 8 : 4.5;
-      const opacity = isCurrent ? 1 : (target24h < currentHour ? 0.35 : 0.85);
+      // Läpinäkyvä hover-/kosketusalue koko tunnin sektorille (säde keskipallosta kellonaikaan)
+      svg += `<line x1="${cx + this.RAY_START * cos}" y1="${cy + this.RAY_START * sin}" x2="${cx + (this.HOUR_LABEL_R + 12) * cos}" y2="${cy + (this.HOUR_LABEL_R + 12) * sin}"
+                    class="hit-area hit-wedge" data-hour="${h.target24h}" />`;
+    });
 
-      // Jos kyseiselle tunnille ei ole hintaa, säde ja hintateksti jätetään piirtämättä
-      if (priceVal !== null) svgHtml += `
-        <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" 
-              stroke="${rayColor}" stroke-width="${strokeWidth}" stroke-linecap="round" opacity="${opacity}" />
-      `;
-
-      // Tasatuntimerkinnät ja hintatekstit kehällä
-      const labelDist = redOrbitRadius + 30;
-      const lx = cx + labelDist * Math.cos(angleRad);
-      const ly = cy + labelDist * Math.sin(angleRad);
-
-      if (priceVal !== null) svgHtml += `
-        <text x="${lx}" y="${ly}" fill="${rayColor}" font-size="11" font-family="var(--font-mono)" 
-              font-weight="600" text-anchor="middle" dominant-baseline="central" opacity="${opacity}">
-          ${PriceUtil.fmt(priceVal)}
-        </text>
-      `;
-
-      // Tunnin kellonaika sisäkehällä (esim. 12:00, 13:00...)
-      const hourTagDist = innerRadius - 16;
-      const hx = cx + hourTagDist * Math.cos(angleRad);
-      const hy = cy + hourTagDist * Math.sin(angleRad);
-
-      svgHtml += `
-        <text x="${hx}" y="${hy}" fill="var(--text-muted)" font-size="9" font-family="var(--font-mono)" 
-              text-anchor="middle" dominant-baseline="central" opacity="0.6">
-          ${clockHour}:00
-        </text>
-      `;
-    }
-
-    // 4. Vahva kellonviisari (osoittaa reaaliaikaisesti tunteja ja minuutteja)
+    // 4. Kellonviisari: pallo yltää lähes kellonaikoihin
     const exactHours = (currentHour % 12) + (currentMinutes / 60);
-    const handDeg = (exactHours * 30) - 90;
-    const handRad = (handDeg * Math.PI) / 180;
+    const handRad = ((exactHours * 30 - 90) * Math.PI) / 180;
+    const hx2 = cx + this.HAND_R * Math.cos(handRad);
+    const hy2 = cy + this.HAND_R * Math.sin(handRad);
 
-    const hx1 = cx;
-    const hy1 = cy;
-    const hx2 = cx + handRadius * Math.cos(handRad);
-    const hy2 = cy + handRadius * Math.sin(handRad);
-
-    svgHtml += `
-      <line x1="${hx1}" y1="${hy1}" x2="${hx2}" y2="${hy2}" 
-            stroke="var(--accent-cyan)" class="clock-hand" />
-      <circle cx="${hx2}" cy="${hy2}" r="5" fill="var(--accent-cyan)" />
+    svg += `
+      <line x1="${cx}" y1="${cy}" x2="${hx2}" y2="${hy2}" stroke="var(--accent-cyan)" class="clock-hand" />
+      <circle cx="${hx2}" cy="${hy2}" r="6.5" fill="var(--accent-cyan)" class="hand-ball" />
     `;
 
-    this.svg.innerHTML = svgHtml;
+    this.svg.innerHTML = svg;
   }
 };

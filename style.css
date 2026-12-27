@@ -340,6 +340,79 @@ body {
   filter: drop-shadow(0 0 6px currentColor);
 }
 
+/* Kellotaulun kellonajat ulkokehällä */
+.hour-label {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 700;
+  fill: var(--text-main);
+  opacity: 0.88;
+  paint-order: stroke;
+  stroke: var(--bg-dark);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.hour-label.current {
+  font-size: 30px;
+  fill: var(--accent-cyan);
+  opacity: 1;
+  filter: drop-shadow(0 0 8px var(--accent-cyan));
+}
+
+/* Hover-/kosketusalueet (näkymättömiä) */
+.hit-area {
+  fill: none;
+  stroke: transparent;
+  pointer-events: stroke;
+}
+
+circle.hit-area { stroke-width: 14; }
+.hit-wedge { stroke-width: 36; stroke-linecap: butt; }
+
+.clock-hand, .hand-ball, .satellite { pointer-events: none; }
+
+/* Hintojen hover-vihje */
+.sunburst-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  background: rgba(10, 15, 29, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  padding: 10px 14px;
+  min-width: 150px;
+  max-width: 260px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f1f5f9;
+  font-size: 0.82rem;
+}
+
+[data-theme="light"] .sunburst-tooltip {
+  background: rgba(255, 255, 255, 0.96);
+  color: #0f172a;
+  border-color: rgba(0, 0, 0, 0.12);
+}
+
+.sunburst-tooltip.visible { opacity: 1; }
+.tip-title { font-weight: 600; color: var(--text-muted); font-size: 0.78rem; }
+.tip-now { background: var(--accent-cyan); color: #04202e; border-radius: 6px; padding: 1px 6px; margin-left: 6px; font-weight: 700; }
+.tip-price { font-family: var(--font-mono); font-size: 1.6rem; font-weight: 700; margin: 2px 0; }
+.tip-price small { font-size: 0.8rem; font-weight: 400; color: var(--text-muted); }
+.tip-cheap { color: var(--color-cheap); }
+.tip-moderate { color: var(--color-moderate); }
+.tip-expensive { color: var(--color-expensive); }
+.tip-sub { color: var(--text-muted); font-size: 0.76rem; }
+.tip-quarters { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; margin-top: 6px; font-family: var(--font-mono); font-size: 0.74rem; color: var(--text-muted); }
+.tip-quarters b { color: inherit; font-weight: 600; opacity: 0.8; }
+
 .clock-hand {
   stroke-linecap: round;
   stroke-width: 3.5;
@@ -620,7 +693,55 @@ body.immersive .sunburst-legend {
   font-size: 0.95rem;
 }
 
+/* Pudotusvalikko: selkeä kontrasti sekä valikossa että avautuvassa listassa */
+:root { color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+
+.setting-group select {
+  background-color: #1e293b;
+  color: #f1f5f9;
+  cursor: pointer;
+}
+
+.setting-group select option {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+.setting-group select option:checked,
+.setting-group select option:hover {
+  background-color: #0284c7;
+  color: #ffffff;
+}
+
+[data-theme="light"] .setting-group select { background-color: #ffffff; color: #0f172a; }
+[data-theme="light"] .setting-group select option { background-color: #ffffff; color: #0f172a; }
+[data-theme="light"] .setting-group select option:checked,
+[data-theme="light"] .setting-group select option:hover { background-color: #bae6fd; color: #0f172a; }
+
 .setting-group small { color: var(--text-muted); font-size: 0.75rem; }
+/* Sääsijainnin haku */
+.loc-search { display: flex; gap: 8px; margin-top: 4px; }
+.loc-search input { flex: 1; min-width: 0; }
+.loc-search .btn { padding: 8px 14px; }
+
+.loc-results { display: flex; flex-direction: column; gap: 4px; }
+.loc-results:empty { display: none; }
+
+.loc-result {
+  text-align: left;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  border-radius: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.loc-result:hover { background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.35); }
+.loc-result small { margin-left: 6px; }
+
 .modal-footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 
 .btn {

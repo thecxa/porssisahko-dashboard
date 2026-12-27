@@ -55,7 +55,7 @@
             </div>
             <div class="orb-price-wrap">
               <span class="orb-price-val" id="orbPriceVal">--.-</span>
-              <span class="orb-price-unit">snt/kWh</span>
+              <span class="orb-price-unit" id="orbPriceUnit">snt/kWh</span>
             </div>
             <div class="orb-trend-pill" id="orbTrendPill">
               <span class="trend-icon" id="orbTrendIcon">→</span>
@@ -104,7 +104,7 @@
           <div class="chart-card">
             <div class="chart-header">
               <h3>Sähkön hinta (tänään & huomenna)</h3>
-              <span class="chart-tag">snt/kWh sis. ALV</span>
+              <span class="chart-tag" id="priceChartTag">snt/kWh sis. ALV</span>
             </div>
             <div class="chart-wrapper">
               <canvas id="priceChart"></canvas>
@@ -132,6 +132,11 @@
         </div>
         <div class="modal-body">
           <div class="setting-group">
+            <label for="inputMargin">Sähköyhtiön marginaali (snt/kWh)</label>
+            <input type="number" id="inputMargin" step="0.01" min="0" value="0">
+            <small>Lisätään pörssihintaan (sis. ALV), jolloin näet sähkön oikean hinnan. Jätä 0, jos haluat nähdä pelkän pörssihinnan. Hintarajat koskevat marginaalin kanssa laskettua hintaa.</small>
+          </div>
+          <div class="setting-group">
             <label for="inputCheapLimit">Halvan hinnan yläraja (snt/kWh)</label>
             <input type="number" id="inputCheapLimit" step="0.5" value="8.0">
             <small>Tämän rajan alittavat tunnit esitetään pastellinvihreänä.</small>
@@ -142,7 +147,7 @@
             <small>Tämän rajan ylittävät tunnit esitetään korallinpunaisena.</small>
           </div>
           <div class="setting-group">
-            <label for="inputWeatherLoc">Sääpaikkakunta (Open-Meteo)</label>
+            <label for="inputWeatherLoc">Lämpötilan sijainti (Open-Meteo)</label>
             <select id="inputWeatherLoc">
               <option value="helsinki" selected>Helsinki</option>
               <option value="tampere">Tampere</option>
@@ -151,6 +156,13 @@
               <option value="kuopio">Kuopio</option>
               <option value="jyvaskyla">Jyväskylä</option>
             </select>
+            <div class="loc-search">
+              <input type="search" id="weatherSearchInput" placeholder="Hae paikkakuntaa (esim. Rovaniemi)" autocomplete="off">
+              <button type="button" class="btn btn-secondary" id="weatherSearchBtn">Hae</button>
+              <button type="button" class="btn btn-secondary" id="weatherGeoBtn" title="Käytä laitteen sijaintia">📍</button>
+            </div>
+            <div class="loc-results" id="weatherSearchResults"></div>
+            <small id="weatherSearchStatus">Valitse listasta, hae mikä tahansa paikkakunta tai käytä laitteen sijaintia (📍).</small>
           </div>
         </div>
         <div class="modal-footer">

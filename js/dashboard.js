@@ -48,8 +48,40 @@ const DashboardRenderer = {
       if (val < cheapLimit) return '#86efac';
       return '#fef08a';
     });
+    // Y-akseli skaalataan tarkastelujakson alimman ja ylimmän hinnan mukaan (pienellä marginaalilla),
+    // jotta hintojen vaihtelu näkyy myös silloin, kun hinnat ovat lähellä nollaa tai toisiaan
+    const dMin = Math.min(...data);
+    const dMax = Math.max(...data);
+    const range = (dMax - dMin) || Math.max(Math.abs(dMax) * 0.2, 0.1);
+    const pad = range * 0.12;
+    const yMin = dMin >= 0 ? Math.max(0, dMin - pad) : dMin - pad;
+    const yMax = dMax + pad;
+    const decimals = range < 1 ? 2 : 1;
     const nowSlot = PriceUtil.currentSlot(prices);
-    const borderColors = prices.map((p, i) => (nowSlot && i === nowSlot.index ? '#ffffff' : 'transparent'));
+    // "Nyt"-merkki: pystyviiva kuluvan hintajakson kohdalle (reunaviiva ohuilla pylväillä söisi koko pylvään)
+    const nowLine = {
+      id: 'nowLine',
+      afterDatasetsDraw(chart) {
+        if (!nowSlot) return;
+        const el = chart.getDatasetMeta(0).data[nowSlot.index];
+        if (!el) return;
+        const { ctx, chartArea } = chart;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(el.x, chartArea.top);
+        ctx.lineTo(el.x, chartArea.bottom);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('nyt', el.x, chartArea.top - 4);
+        ctx.restore();
+      }
+    };
     const dayNames = ['su', 'ma', 'ti', 'ke', 'to', 'pe', 'la'];
 
     if (this.priceChartInstance) {
@@ -63,17 +95,19 @@ const DashboardRenderer = {
         datasets: [{
           data,
           backgroundColor: bgColors,
-          borderColor: borderColors,
-          borderWidth: 2,
+          borderWidth: 0,
           borderRadius: 2,
+          minBarLength: 3,
           categoryPercentage: 1,
-          barPercentage: 0.88
+          barPercentage: 0.9
         }]
       },
+      plugins: [nowLine],
       options: {
         responsive: true,
         maintainAspectRatio: false,
         animation: { duration: 900, easing: 'easeOutQuart' },
+        layout: { padding: { top: 16 } },
         plugins: {
           legend: { display: false },
           tooltip: {
@@ -93,17 +127,22 @@ const DashboardRenderer = {
               color: '#94a3b8',
               autoSkip: false,
               maxRotation: 0,
-              // Näytetään vain tasatunnit (3 h välein) ja päivän vaihtuessa viikonpäivä
+              // Näytetään vain tasatunnit (6 h välein) ja päivän vaihtuessa viikonpäivä
               callback: function (value, index) {
                 const p = prices[index];
                 if (!p || p.startTime.getMinutes() !== 0) return '';
                 const h = p.startTime.getHours();
                 if (h === 0) return `${dayNames[p.startTime.getDay()]} ${p.startTime.getDate()}.${p.startTime.getMonth() + 1}.`;
-                return h % 3 === 0 ? `${h}:00` : '';
+                return h % 6 === 0 ? `${h}:00` : '';
               }
             }
           },
-          y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } }
+          y: {
+            min: yMin,
+            max: yMax,
+            ticks: { color: '#94a3b8', callback: v => Number(v).toFixed(decimals) },
+            grid: { color: 'rgba(255,255,255,0.05)' }
+          }
         }
       }
     });

@@ -56,11 +56,39 @@ const ApiService = {
   },
 
   /**
+   * Muuntaa sijainnin koordinaateiksi: joko esivalinnan avain ('helsinki') tai oma sijainti {name, lat, lon}
+   */
+  resolveLocation(loc) {
+    if (loc && typeof loc === 'object' && Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lon))) {
+      return { lat: Number(loc.lat), lon: Number(loc.lon), name: loc.name || 'Oma sijainti' };
+    }
+    return this.coordinates[loc] || this.coordinates.helsinki;
+  },
+
+  /**
+   * Hakee paikkakuntia nimellä Open-Meteon geokoodauspalvelusta
+   */
+  async searchLocations(query) {
+    const q = (query || '').trim();
+    if (q.length < 2) return [];
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=fi&format=json`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('Paikkahaku epäonnistui: ' + res.status);
+    const data = await res.json();
+    return (data.results || []).map(r => ({
+      name: r.name,
+      lat: r.latitude,
+      lon: r.longitude,
+      detail: [r.admin1, r.country].filter(Boolean).join(', ')
+    }));
+  },
+
+  /**
    * Hakee sääennusteen Open-Meteo API:sta
    */
-  async fetchWeather(cityKey = 'helsinki') {
-    const loc = this.coordinates[cityKey] || this.coordinates.helsinki;
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code&timezone=Europe%2FHelsinki`;
+  async fetchWeather(location = 'helsinki') {
+    const loc = this.resolveLocation(location);
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code&timezone=auto`;
 
     try {
       const res = await fetch(url);
@@ -79,7 +107,8 @@ const ApiService = {
       };
     } catch (err) {
       console.warn('Säätietojen haku epäonnistui:', err);
-      return { currentTemp: 2, weatherCode: 1, hourly: [], cityName: loc.name };
+      // Ei keksittyä lämpötilaa: puuttuva arvo näytetään käyttöliittymässä muodossa --
+      return { currentTemp: null, weatherCode: null, hourly: [], cityName: loc.name };
     }
   },
 
