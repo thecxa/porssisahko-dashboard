@@ -54,6 +54,12 @@ const SunburstRenderer = {
     const redOrbitRadius = 255;
     const handRadius = 282;
 
+    // Kellotaulun säteet ovat tuntikeskiarvoja (data voi olla 15 min tarkkuudella)
+    const hourly = PriceUtil.hourlyAverages(prices).filter(h =>
+      h.startTime.getFullYear() === now.getFullYear() &&
+      h.startTime.getMonth() === now.getMonth() &&
+      h.startTime.getDate() === now.getDate());
+
     let svgHtml = '';
 
     // 1. Kiertoradat (Halpa ja kallis raja)
@@ -80,17 +86,17 @@ const SunburstRenderer = {
 
       // Etsitään vastaava hinta
       const target24h = (currentHour < 12) ? (clockHour === 12 ? 0 : clockHour) : (clockHour === 12 ? 12 : clockHour + 12);
-      const priceItem = prices.find(p => p.startTime.getHours() === target24h) || prices[0];
-      const priceVal = priceItem ? priceItem.price : 10.0;
+      const priceItem = hourly.find(h => h.startTime.getHours() === target24h);
+      const priceVal = priceItem ? priceItem.price : null;
 
       // Säteiden pituus lasketaan suhteessa kiertoratoihin
       let rayLen = greenOrbitRadius - 10;
       let rayColor = 'var(--color-cheap)';
 
-      if (priceVal >= expensiveLimit) {
+      if (priceVal !== null && priceVal >= expensiveLimit) {
         rayColor = 'var(--color-expensive)';
         rayLen = redOrbitRadius + 14;
-      } else if (priceVal >= cheapLimit) {
+      } else if (priceVal !== null && priceVal >= cheapLimit) {
         rayColor = 'var(--color-moderate)';
         rayLen = greenOrbitRadius + 22;
       }
@@ -105,7 +111,8 @@ const SunburstRenderer = {
       const strokeWidth = isCurrent ? 8 : 4.5;
       const opacity = isCurrent ? 1 : (target24h < currentHour ? 0.35 : 0.85);
 
-      svgHtml += `
+      // Jos kyseiselle tunnille ei ole hintaa, säde ja hintateksti jätetään piirtämättä
+      if (priceVal !== null) svgHtml += `
         <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" 
               stroke="${rayColor}" stroke-width="${strokeWidth}" stroke-linecap="round" opacity="${opacity}" />
       `;
@@ -115,10 +122,10 @@ const SunburstRenderer = {
       const lx = cx + labelDist * Math.cos(angleRad);
       const ly = cy + labelDist * Math.sin(angleRad);
 
-      svgHtml += `
+      if (priceVal !== null) svgHtml += `
         <text x="${lx}" y="${ly}" fill="${rayColor}" font-size="11" font-family="var(--font-mono)" 
               font-weight="600" text-anchor="middle" dominant-baseline="central" opacity="${opacity}">
-          ${priceVal.toFixed(1)}
+          ${PriceUtil.fmt(priceVal)}
         </text>
       `;
 

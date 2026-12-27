@@ -25,12 +25,12 @@ const DashboardRenderer = {
 
     const avg = sum / validSet.length;
 
-    document.getElementById('dashPriceNow').innerHTML = `${currentPrice.toFixed(1)} <small>snt</small>`;
-    document.getElementById('dashPriceMin').innerHTML = `${min.price.toFixed(1)} <small>snt</small>`;
-    document.getElementById('dashTimeMin').textContent = `klo ${min.startTime.getHours()}:00`;
-    document.getElementById('dashPriceMax').innerHTML = `${max.price.toFixed(1)} <small>snt</small>`;
-    document.getElementById('dashTimeMax').textContent = `klo ${max.startTime.getHours()}:00`;
-    document.getElementById('dashPriceAvg').innerHTML = `${avg.toFixed(1)} <small>snt</small>`;
+    document.getElementById('dashPriceNow').innerHTML = `${PriceUtil.fmt(currentPrice)} <small>snt</small>`;
+    document.getElementById('dashPriceMin').innerHTML = `${PriceUtil.fmt(min.price)} <small>snt</small>`;
+    document.getElementById('dashTimeMin').textContent = `klo ${PriceUtil.time(min.startTime)}`;
+    document.getElementById('dashPriceMax').innerHTML = `${PriceUtil.fmt(max.price)} <small>snt</small>`;
+    document.getElementById('dashTimeMax').textContent = `klo ${PriceUtil.time(max.startTime)}`;
+    document.getElementById('dashPriceAvg').innerHTML = `${PriceUtil.fmt(avg)} <small>snt</small>`;
   },
 
   /**
@@ -40,13 +40,17 @@ const DashboardRenderer = {
     const ctx = document.getElementById('priceChart')?.getContext('2d');
     if (!ctx || !prices) return;
 
-    const labels = prices.map(p => `${p.startTime.getHours()}:00`);
+    // Yksi pylväs per hintajakso (vartti tai tunti); väriluokat samat kuin kellotaulussa
+    const labels = prices.map(p => PriceUtil.time(p.startTime));
     const data = prices.map(p => p.price);
     const bgColors = data.map(val => {
       if (val >= expensiveLimit) return '#fca5a5';
-      if (val <= cheapLimit) return '#86efac';
+      if (val < cheapLimit) return '#86efac';
       return '#fef08a';
     });
+    const nowSlot = PriceUtil.currentSlot(prices);
+    const borderColors = prices.map((p, i) => (nowSlot && i === nowSlot.index ? '#ffffff' : 'transparent'));
+    const dayNames = ['su', 'ma', 'ti', 'ke', 'to', 'pe', 'la'];
 
     if (this.priceChartInstance) {
       this.priceChartInstance.destroy();
@@ -59,16 +63,46 @@ const DashboardRenderer = {
         datasets: [{
           data,
           backgroundColor: bgColors,
-          borderRadius: 4
+          borderColor: borderColors,
+          borderWidth: 2,
+          borderRadius: 2,
+          categoryPercentage: 1,
+          barPercentage: 0.88
         }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         animation: { duration: 900, easing: 'easeOutQuart' },
-        plugins: { legend: { display: false } },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              title: items => {
+                const p = prices[items[0].dataIndex];
+                return `${dayNames[p.startTime.getDay()]} ${p.startTime.getDate()}.${p.startTime.getMonth() + 1}. klo ${PriceUtil.time(p.startTime)}`;
+              },
+              label: item => `${PriceUtil.fmt(item.parsed.y)} snt/kWh`
+            }
+          }
+        },
         scales: {
-          x: { grid: { display: false }, ticks: { color: '#94a3b8' } },
+          x: {
+            grid: { display: false },
+            ticks: {
+              color: '#94a3b8',
+              autoSkip: false,
+              maxRotation: 0,
+              // Näytetään vain tasatunnit (3 h välein) ja päivän vaihtuessa viikonpäivä
+              callback: function (value, index) {
+                const p = prices[index];
+                if (!p || p.startTime.getMinutes() !== 0) return '';
+                const h = p.startTime.getHours();
+                if (h === 0) return `${dayNames[p.startTime.getDay()]} ${p.startTime.getDate()}.${p.startTime.getMonth() + 1}.`;
+                return h % 3 === 0 ? `${h}:00` : '';
+              }
+            }
+          },
           y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } }
         }
       }

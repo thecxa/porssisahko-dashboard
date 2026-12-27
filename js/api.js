@@ -99,3 +99,68 @@ const ApiService = {
     return result;
   }
 };
+
+/**
+ * Hintalistojen apufunktiot: tukevat sekä varttihintoja (spot-hinta.fi) että tuntihintoja (varayhteys).
+ */
+const PriceUtil = {
+  /** Hintajakson pituus millisekunteina (yleisin väli peräkkäisten alkuaikojen välillä; oletus 60 min) */
+  resolutionMs(prices) {
+    const counts = {};
+    for (let i = 1; i < prices.length && i < 40; i++) {
+      const d = prices[i].startTime - prices[i - 1].startTime;
+      if (d > 0) counts[d] = (counts[d] || 0) + 1;
+    }
+    const best = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+    return best ? Number(best) : 60 * 60 * 1000;
+  },
+
+  /** Hintajakso, joka on voimassa juuri nyt (alku <= nyt < loppu). Palauttaa null, jos dataa ei ole. */
+  currentSlot(prices, now = new Date()) {
+    if (!prices || prices.length === 0) return null;
+    const res = this.resolutionMs(prices);
+    const t = now.getTime();
+    for (let i = prices.length - 1; i >= 0; i--) {
+      const start = prices[i].startTime.getTime();
+      if (start <= t) {
+        const next = prices[i + 1];
+        const end = next && next.startTime.getTime() - start <= res * 2 ? next.startTime.getTime() : start + res;
+        return t < end ? { ...prices[i], end: new Date(end), index: i } : null;
+      }
+    }
+    return null;
+  },
+
+  /** Jakso heti nykyisen jälkeen (trendiä varten) */
+  nextSlot(prices, slot) {
+    return slot && prices[slot.index + 1] ? prices[slot.index + 1] : null;
+  },
+
+  /** Tuntikeskiarvot: ryhmittelee jaksot paikallisen päivän ja tunnin mukaan */
+  hourlyAverages(prices) {
+    const groups = new Map();
+    (prices || []).forEach(p => {
+      const s = p.startTime;
+      const key = `${s.getFullYear()}-${s.getMonth()}-${s.getDate()}-${s.getHours()}`;
+      let g = groups.get(key);
+      if (!g) {
+        g = { startTime: new Date(s.getFullYear(), s.getMonth(), s.getDate(), s.getHours()), sum: 0, count: 0 };
+        groups.set(key, g);
+      }
+      g.sum += p.price;
+      g.count++;
+    });
+    return [...groups.values()].map(g => ({ startTime: g.startTime, price: g.sum / g.count, count: g.count }));
+  },
+
+  /** Hinnan esitys: alle 1 snt hinnat kahdella desimaalilla, muuten yhdellä */
+  fmt(v) {
+    if (v === null || v === undefined || Number.isNaN(v)) return '--.-';
+    return Math.abs(v) < 1 ? v.toFixed(2) : v.toFixed(1);
+  },
+
+  /** Kellonaika muodossa HH:MM */
+  time(d) {
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+};

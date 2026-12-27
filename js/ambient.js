@@ -87,7 +87,7 @@ const AmbientFX = {
       '<defs><filter id="fxLens" x="0" y="0" width="1" height="1" filterUnits="objectBoundingBox" ' +
       'primitiveUnits="objectBoundingBox" color-interpolation-filters="sRGB">' +
       `<feImage href="${href}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="map"/>` +
-      '<feDisplacementMap in="SourceGraphic" in2="map" scale="-0.16" xChannelSelector="R" yChannelSelector="G"/>' +
+      '<feDisplacementMap in="SourceGraphic" in2="map" scale="-0.12" xChannelSelector="R" yChannelSelector="G"/>' +
       '</filter></defs>';
     this.layer.appendChild(svg);
   },

@@ -6,7 +6,7 @@ const App = {
   state: {
     prices: [],
     weather: null,
-    currentPrice: 0,
+    currentPrice: null,
     cheapLimit: 8.0,
     expensiveLimit: 15.0,
     weatherLoc: 'helsinki',
@@ -178,7 +178,8 @@ const App = {
       this.state.activeView = 'dashboard';
       text.textContent = 'Sunburst';
       icon.textContent = '☀️';
-      DashboardRenderer.renderPriceChart(this.state.prices, this.state.cheapLimit, this.state.expensiveLimit);
+      this._chartKey = null; // pakottaa hintakaavion piirron updateClockAndUI:ssa
+      this.updateClockAndUI();
       if (this.state.weather) DashboardRenderer.renderWeatherChart(this.state.weather);
     } else {
       dash.classList.remove('active');
@@ -203,8 +204,7 @@ const App = {
     this.state.weather = weather;
 
     const now = new Date();
-    const currentItem = prices.find(p => p.startTime.getHours() === now.getHours()) || prices[0];
-    this.state.currentPrice = currentItem ? currentItem.price : 10.0;
+    this._lastRefresh = Date.now();
 
     this.updateClockAndUI();
 
@@ -219,25 +219,43 @@ const App = {
 
     // Kellotaulun ydin
     document.getElementById('orbClock').textContent = `${String(curHour).padStart(2, '0')}:${String(curMin).padStart(2, '0')}`;
-    const quarter = Math.floor(curMin / 15) * 15;
-    document.getElementById('orbQuarter').textContent = `${String(curHour).padStart(2, '0')}:${String(quarter).padStart(2, '0')} - ${String(curHour).padStart(2, '0')}:${String(quarter + 15).padStart(2, '0')}`;
-    document.getElementById('orbPriceVal').textContent = this.state.currentPrice.toFixed(1);
+
+    // Keskipallon hinta = juuri nyt voimassa oleva hintajakso (vartti tai tunti), lasketaan joka kierroksella
+    const slot = PriceUtil.currentSlot(this.state.prices, now);
+    this.state.currentPrice = slot ? slot.price : null;
+    const price = this.state.currentPrice;
+
+    document.getElementById('orbQuarter').textContent = slot
+      ? `${PriceUtil.time(slot.startTime)} - ${PriceUtil.time(slot.end)}`
+      : 'Ei hintatietoa';
+    document.getElementById('orbPriceVal').textContent = PriceUtil.fmt(price);
+
+    // Jos hintatieto on vanhentunut, haetaan uusi heti (enintään kerran minuutissa)
+    if (!slot && Date.now() - (this._lastRefresh || 0) > 60 * 1000) {
+      this._lastRefresh = Date.now();
+      this.refreshData();
+    }
 
     // Väritys hinnan mukaan
     const orb = document.getElementById('centerOrb');
-    let themeColor = 'var(--color-cheap)';
-    if (this.state.currentPrice >= this.state.expensiveLimit) themeColor = 'var(--color-expensive)';
-    else if (this.state.currentPrice >= this.state.cheapLimit) themeColor = 'var(--color-moderate)';
+    let themeColor = 'var(--border-color)';
+    if (price !== null) {
+      themeColor = 'var(--color-cheap)';
+      if (price >= this.state.expensiveLimit) themeColor = 'var(--color-expensive)';
+      else if (price >= this.state.cheapLimit) themeColor = 'var(--color-moderate)';
+    }
 
     orb.style.borderColor = themeColor;
-    orb.style.boxShadow = `0 0 35px ${themeColor}40`;
+    orb.style.boxShadow = price !== null ? `0 0 35px ${themeColor}40` : '';
 
-    // Trendi
-    const nextItem = this.state.prices.find(p => p.startTime.getHours() === (curHour + 1) % 24);
+    // Trendi seuraavaan hintajaksoon
+    const nextItem = PriceUtil.nextSlot(this.state.prices, slot);
     if (nextItem) {
-      const diff = nextItem.price - this.state.currentPrice;
+      const diff = nextItem.price - price;
       const arrow = diff > 0.3 ? '↗ Nousee' : (diff < -0.3 ? '↘ Laskee' : '→ Tasainen');
-      document.getElementById('orbTrendText').textContent = `${arrow} (${nextItem.price.toFixed(1)} snt klo ${(curHour + 1) % 24}:00)`;
+      document.getElementById('orbTrendText').textContent = `${arrow} (${PriceUtil.fmt(nextItem.price)} snt klo ${PriceUtil.time(nextItem.startTime)})`;
+    } else {
+      document.getElementById('orbTrendText').textContent = price !== null ? '→ Ei ennustetta' : 'Hintatieto puuttuu';
     }
 
     // Sää
@@ -248,6 +266,15 @@ const App = {
     // Päivitetään Sunburst ja Dashboard
     SunburstRenderer.render(this.state.prices, this.state.cheapLimit, this.state.expensiveLimit);
     DashboardRenderer.updateStats(this.state.prices, this.state.currentPrice);
+
+    // Dashboardin hintakaavio piirretään uudelleen, kun data tai kuluva hintajakso vaihtuu
+    if (this.state.activeView === 'dashboard') {
+      const key = `${this.state.prices.length}-${slot ? slot.index : -1}-${this.state.cheapLimit}-${this.state.expensiveLimit}`;
+      if (key !== this._chartKey) {
+        this._chartKey = key;
+        DashboardRenderer.renderPriceChart(this.state.prices, this.state.cheapLimit, this.state.expensiveLimit);
+      }
+    }
   },
 
   /**
