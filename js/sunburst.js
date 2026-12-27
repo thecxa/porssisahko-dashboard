@@ -7,6 +7,34 @@ const SunburstRenderer = {
 
   init(svgElement) {
     this.svg = svgElement;
+    this.startSatelliteLoop();
+  },
+
+  // Satelliittien sijainti kiertoradalla ajan funktiona (vihreä myötäpäivään, punainen vastapäivään)
+  satellitePos(radius, periodMs, reverse) {
+    const frac = (Date.now() / periodMs) % 1;
+    const angle = (reverse ? -frac : frac) * 2 * Math.PI;
+    return { x: 320 + radius * Math.cos(angle), y: 320 + radius * Math.sin(angle) };
+  },
+
+  // Liikuttaa satelliitteja jatkuvasti ilman koko kellotaulun uudelleenpiirtoa
+  startSatelliteLoop() {
+    const step = () => {
+      const g = document.getElementById('satGreen');
+      const r = document.getElementById('satRed');
+      if (g) {
+        const p = this.satellitePos(205, 24000, false);
+        g.setAttribute('cx', p.x);
+        g.setAttribute('cy', p.y);
+      }
+      if (r) {
+        const p = this.satellitePos(255, 38000, true);
+        r.setAttribute('cx', p.x);
+        r.setAttribute('cy', p.y);
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   },
 
   /**
@@ -35,17 +63,12 @@ const SunburstRenderer = {
     `;
 
     // 2. Kiertoradan satelliitit (Animoidut pallot)
-    const greenAngle = ((Date.now() / 24000) % 1) * 2 * Math.PI;
-    const gx = cx + greenOrbitRadius * Math.cos(greenAngle);
-    const gy = cy + greenOrbitRadius * Math.sin(greenAngle);
-
-    const redAngle = -((Date.now() / 38000) % 1) * 2 * Math.PI;
-    const rx = cx + redOrbitRadius * Math.cos(redAngle);
-    const ry = cy + redOrbitRadius * Math.sin(redAngle);
+    const gp = this.satellitePos(greenOrbitRadius, 24000, false);
+    const rp = this.satellitePos(redOrbitRadius, 38000, true);
 
     svgHtml += `
-      <circle cx="${gx}" cy="${gy}" r="4.5" fill="var(--color-cheap)" class="satellite" />
-      <circle cx="${rx}" cy="${ry}" r="4.5" fill="var(--color-expensive)" class="satellite" />
+      <circle id="satGreen" cx="${gp.x}" cy="${gp.y}" r="4.5" fill="var(--color-cheap)" class="satellite" />
+      <circle id="satRed" cx="${rp.x}" cy="${rp.y}" r="4.5" fill="var(--color-expensive)" class="satellite" />
     `;
 
     // 3. Tuntipylväät (12 tunnin kellotaululla)

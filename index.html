@@ -34,6 +34,7 @@
           <span class="btn-icon" id="viewToggleIcon">📊</span>
           <span class="btn-text" id="viewToggleText">Dashboard</span>
         </button>
+        <button class="nav-btn icon-btn" id="fullscreenBtn" title="Kokoruutu (kellotaulu)">⛶</button>
         <button class="nav-btn icon-btn" id="themeToggleBtn" title="Vaihda teemaa">☀️</button>
         <button class="nav-btn icon-btn" id="settingsBtn" title="Asetukset">⚙️</button>
       </div>
@@ -160,10 +161,14 @@
     </div>
   </div>
 
+  <!-- Poistuminen kokoruutunäkymästä (näkyy vain kokoruudussa, piilottuu itsestään) -->
+  <button class="exit-fs-btn" id="exitFullscreenBtn" title="Poistu kokoruudusta" aria-label="Poistu kokoruudusta">✕</button>
+
   <!-- Sovelluksen JavaScript-moduulit -->
   <script src="js/api.js"></script>
   <script src="js/sunburst.js"></script>
   <script src="js/dashboard.js"></script>
+  <script src="js/ambient.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

@@ -105,6 +105,12 @@ body {
   background: var(--color-cheap);
   box-shadow: 0 0 10px var(--color-cheap);
   transition: var(--transition);
+  animation: pulse 2s infinite ease-in-out;
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.35); }
 }
 
 .brand-title {
@@ -216,6 +222,42 @@ body {
   z-index: 2;
 }
 
+/* Keskipallon pyörivät renkaat */
+.center-orb::before,
+.center-orb::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  border-style: solid;
+  border-color: inherit;
+  pointer-events: none;
+}
+
+.center-orb::before {
+  inset: -16px;
+  border-width: 2px;
+  border-style: dashed;
+  opacity: 0.5;
+  animation: rotateRing 32s linear infinite;
+}
+
+.center-orb::after {
+  inset: -30px;
+  border-width: 1px;
+  opacity: 0.25;
+  animation: rotateRingRev 48s linear infinite;
+}
+
+@keyframes rotateRing {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes rotateRingRev {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
 .orb-top-info {
   display: flex;
   gap: 8px;
@@ -320,6 +362,31 @@ body {
   border-radius: 16px;
   padding: 18px 20px;
   backdrop-filter: blur(12px);
+  transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.stat-card:hover,
+.chart-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+/* Dashboardin korttien sisääntuloanimaatio */
+.view-panel.active .stat-card,
+.view-panel.active .chart-card {
+  animation: riseIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.view-panel.active .stat-card:nth-child(2) { animation-delay: 0.06s; }
+.view-panel.active .stat-card:nth-child(3) { animation-delay: 0.12s; }
+.view-panel.active .stat-card:nth-child(4) { animation-delay: 0.18s; }
+.view-panel.active .chart-card:nth-child(1) { animation-delay: 0.24s; }
+.view-panel.active .chart-card:nth-child(2) { animation-delay: 0.3s; }
+
+@keyframes riseIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .stat-label {
@@ -367,6 +434,142 @@ body {
 .chart-header h3 { font-size: 1.05rem; font-weight: 600; }
 .chart-tag { font-size: 0.75rem; color: var(--text-muted); font-family: var(--font-mono); }
 .chart-wrapper { position: relative; height: 280px; width: 100%; }
+
+/* =========================================================
+   TAUSTAN EFEKTIKERROS: pölypallot ja lasikuplat
+   ========================================================= */
+.fx-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.fx-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.fx-bubble {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform, opacity;
+  background:
+    radial-gradient(ellipse 26% 16% at 30% 22%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 100%),
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 62%, rgba(255, 255, 255, 0.07) 100%);
+  box-shadow:
+    inset 0 0 18px rgba(255, 255, 255, 0.14),
+    inset 0 0 2px rgba(255, 255, 255, 0.45),
+    0 0 22px rgba(56, 189, 248, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* Saippuakuplan kiertävä kirjavuus reunalla */
+.fx-bubble::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(rgba(255, 90, 170, 0.22), rgba(70, 200, 255, 0.22), rgba(120, 255, 170, 0.18), rgba(255, 210, 90, 0.18), rgba(255, 90, 170, 0.22));
+  -webkit-mask: radial-gradient(circle, transparent 66%, #000 92%);
+  mask: radial-gradient(circle, transparent 66%, #000 92%);
+  animation: bubbleHue 24s linear infinite;
+  animation-delay: var(--hue-delay, 0s);
+  opacity: 0.8;
+}
+
+@keyframes bubbleHue {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+[data-theme="light"] .fx-bubble {
+  background:
+    radial-gradient(ellipse 26% 16% at 30% 22%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 100%),
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 62%, rgba(14, 116, 144, 0.06) 100%);
+  box-shadow: inset 0 0 18px rgba(14, 116, 144, 0.12), inset 0 0 2px rgba(255, 255, 255, 0.8), 0 0 20px rgba(14, 116, 144, 0.08);
+  border-color: rgba(14, 116, 144, 0.16);
+}
+
+/* =========================================================
+   KOKORUUTUNÄKYMÄ (kellotaulu)
+   ========================================================= */
+.exit-fs-btn {
+  display: none;
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 30;
+  width: 46px;
+  height: 46px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-size: 1.1rem;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+body.immersive .exit-fs-btn { display: flex; }
+body.immersive.show-exit .exit-fs-btn { opacity: 1; pointer-events: auto; }
+
+body.immersive { overflow: hidden; }
+body.immersive .top-nav { display: none; }
+
+body.immersive .app-container {
+  max-width: none;
+  padding: 0;
+  min-height: 100vh;
+}
+
+body.immersive #sunburstView.active {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: block;
+  animation: none;
+}
+
+/* Kellotaulu skaalataan näytön kokoon (JS asettaa --fs-scale ja --fs-center-y) */
+body.immersive .sunburst-wrapper {
+  position: absolute;
+  left: 50%;
+  top: var(--fs-center-y, 50%);
+  width: 640px;
+  max-width: none;
+  margin: -320px 0 0 -320px;
+  transform: scale(var(--fs-scale, 1));
+  transform-origin: center center;
+}
+
+body.immersive .sunburst-legend {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  margin: 0;
+  justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 
 /* Asetusmoduuli */
 .modal-backdrop {

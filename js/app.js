@@ -17,6 +17,7 @@ const App = {
     this.loadSettings();
     this.bindEvents();
     this.initBackgroundAnimation();
+    if (typeof AmbientFX !== 'undefined') AmbientFX.init();
 
     SunburstRenderer.init(document.getElementById('sunburstSvg'));
 
@@ -50,6 +51,19 @@ const App = {
       this.toggleView();
     });
 
+    // Kokoruutunäkymä (kellotaulu)
+    document.getElementById('fullscreenBtn').addEventListener('click', () => this.enterImmersive());
+    document.getElementById('exitFullscreenBtn').addEventListener('click', () => this.exitImmersive());
+    document.addEventListener('fullscreenchange', () => this.onFullscreenChange());
+    document.addEventListener('webkitfullscreenchange', () => this.onFullscreenChange());
+    window.addEventListener('resize', () => this.updateImmersiveScale());
+    window.addEventListener('orientationchange', () => setTimeout(() => this.updateImmersiveScale(), 200));
+    ['pointermove', 'pointerdown', 'touchstart'].forEach(ev =>
+      document.addEventListener(ev, () => this.pokeExitButton(), { passive: true }));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && document.body.classList.contains('immersive')) this.requestWakeLock();
+    });
+
     // Teeman vaihto
     document.getElementById('themeToggleBtn').addEventListener('click', () => {
       const html = document.documentElement;
@@ -75,6 +89,81 @@ const App = {
       modal.classList.remove('active');
       this.refreshData();
     });
+  },
+
+  /**
+   * Kokoruutunäkymä: vain kellotaulu koko näytölle. Käyttää Fullscreen API:a, jos laite tukee sitä
+   * (iPhone ei tue; iOS PWA on jo valmiiksi täysruutu), ja muuten pelkkää CSS-tilaa.
+   */
+  enterImmersive() {
+    if (this.state.activeView !== 'sunburst') this.toggleView();
+    document.body.classList.add('immersive');
+    this.updateImmersiveScale();
+
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (req) {
+      try {
+        const result = req.call(el);
+        if (result && result.catch) result.catch(() => {});
+      } catch (e) { /* jatketaan CSS-tilassa */ }
+    }
+    this.requestWakeLock();
+    this.pokeExitButton();
+  },
+
+  exitImmersive() {
+    document.body.classList.remove('immersive', 'show-exit');
+    document.documentElement.style.removeProperty('--fs-scale');
+    document.documentElement.style.removeProperty('--fs-center-y');
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      try {
+        const result = exit.call(document);
+        if (result && result.catch) result.catch(() => {});
+      } catch (e) { /* ei väliä */ }
+    }
+    this.releaseWakeLock();
+  },
+
+  onFullscreenChange() {
+    // Käyttäjä poistui täysruudusta (esim. Esc) -> poistutaan myös kokoruutunäkymästä
+    if (!document.fullscreenElement && !document.webkitFullscreenElement &&
+        document.body.classList.contains('immersive')) {
+      this.exitImmersive();
+    }
+    this.updateImmersiveScale();
+  },
+
+  updateImmersiveScale() {
+    if (!document.body.classList.contains('immersive')) return;
+    const legendH = 56;
+    const scale = Math.min(window.innerWidth, window.innerHeight - legendH) / 650;
+    const root = document.documentElement.style;
+    root.setProperty('--fs-scale', scale.toFixed(3));
+    root.setProperty('--fs-center-y', ((window.innerHeight - legendH) / 2) + 'px');
+  },
+
+  // Poistumispainike näkyy hetken kosketuksen/hiiren liikkeen jälkeen ja häipyy sitten pois
+  pokeExitButton() {
+    if (!document.body.classList.contains('immersive')) return;
+    document.body.classList.add('show-exit');
+    clearTimeout(this._exitTimer);
+    this._exitTimer = setTimeout(() => document.body.classList.remove('show-exit'), 3500);
+  },
+
+  // Pidetään näyttö päällä kokoruudussa (seinätabletti)
+  async requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator && !this._wakeLock) {
+        this._wakeLock = await navigator.wakeLock.request('screen');
+        this._wakeLock.addEventListener('release', () => { this._wakeLock = null; });
+      }
+    } catch (e) { /* ei tuettu tai estetty */ }
+  },
+
+  releaseWakeLock() {
+    if (this._wakeLock) { this._wakeLock.release().catch(() => {}); this._wakeLock = null; }
   },
 
   toggleView() {
@@ -161,44 +250,225 @@ const App = {
     DashboardRenderer.updateStats(this.state.prices, this.state.currentPrice);
   },
 
+  /**
+   * Taustaanimaatio: hidas aurora-valaistus, virtapiirin johtimet datapulsseineen ja pölyhiukkaset.
+   * Pidetään matalakontrastisena, ettei se häiritse tietojen lukemista. Math.random() vain visuaalisiin sijainteihin.
+   */
   initBackgroundAnimation() {
     const canvas = document.getElementById('bgCanvas');
     const ctx = canvas.getContext('2d');
-    let w = canvas.width = window.innerWidth;
-    let h = canvas.height = window.innerHeight;
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const GRID = 44;
+    const DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
-    window.addEventListener('resize', () => {
-      w = canvas.width = window.innerWidth;
-      h = canvas.height = window.innerHeight;
-    });
+    const PALETTES = {
+      dark: {
+        blend: 'lighter',
+        blobs: [['56,189,248', 0.13], ['129,140,248', 0.11], ['52,211,153', 0.08]],
+        trace: 'rgba(56,189,248,0.10)', node: 'rgba(56,189,248,0.22)',
+        pulses: ['56,189,248', '134,239,172', '167,139,250'], pulseAlpha: 0.85,
+        dust: 'rgba(186,230,253,'
+      },
+      light: {
+        blend: 'source-over',
+        blobs: [['56,189,248', 0.10], ['129,140,248', 0.08], ['52,211,153', 0.06]],
+        trace: 'rgba(14,116,144,0.10)', node: 'rgba(14,116,144,0.20)',
+        pulses: ['2,132,199', '22,163,74', '124,58,237'], pulseAlpha: 0.7,
+        dust: 'rgba(14,116,144,'
+      }
+    };
 
-    const particles = Array.from({ length: 28 }, () => ({
-      x: Math.random() * w,
-      y: Math.random() * h,
-      vx: (Math.random() - 0.5) * 0.4,
-      vy: (Math.random() - 0.5) * 0.4
-    }));
+    let w = 0, h = 0, dpr = 1;
+    let theme = 'dark';
+    let traces = [], pulses = [], dust = [];
+    let traceLayer = null;
 
-    function loop() {
-      ctx.clearRect(0, 0, w, h);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
-      ctx.lineWidth = 1;
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const palette = () => PALETTES[theme] || PALETTES.dark;
 
-      particles.forEach(p => {
-        p.x += p.vx;
-        p.y += p.vy;
-        if (p.x < 0 || p.x > w) p.vx *= -1;
-        if (p.y < 0 || p.y > h) p.vy *= -1;
+    // Luo yhden johtimen: ruudukkoa pitkin kulkeva murtoviiva 45°/90° käännöksin
+    const makeTrace = () => {
+      let gx = Math.floor(rand(0, w / GRID)), gy = Math.floor(rand(0, h / GRID));
+      let dir = Math.floor(rand(0, 8));
+      const pts = [{ x: gx * GRID, y: gy * GRID }];
+      const segs = Math.floor(rand(4, 9));
+      for (let i = 0; i < segs; i++) {
+        const len = Math.floor(rand(2, 6));
+        gx += DIRS[dir][0] * len;
+        gy += DIRS[dir][1] * len;
+        pts.push({ x: gx * GRID, y: gy * GRID });
+        const turn = [-2, -1, 1, 2][Math.floor(rand(0, 4))];
+        dir = (dir + turn + 8) % 8;
+      }
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) {
+        cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+      }
+      return { pts, cum, total: cum[cum.length - 1] };
+    };
 
+    const pointAt = (tr, d) => {
+      let i = 1;
+      while (i < tr.cum.length - 1 && tr.cum[i] < d) i++;
+      const segLen = tr.cum[i] - tr.cum[i - 1] || 1;
+      const t = (d - tr.cum[i - 1]) / segLen;
+      return {
+        x: tr.pts[i - 1].x + (tr.pts[i].x - tr.pts[i - 1].x) * t,
+        y: tr.pts[i - 1].y + (tr.pts[i].y - tr.pts[i - 1].y) * t
+      };
+    };
+
+    // Piirtää staattiset johtimet ja liitoskohdat kerran erilliselle pohjalle (kevyt per frame)
+    const buildTraceLayer = () => {
+      traceLayer = document.createElement('canvas');
+      traceLayer.width = Math.floor(w * dpr);
+      traceLayer.height = Math.floor(h * dpr);
+      const c = traceLayer.getContext('2d');
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const pal = palette();
+      c.lineWidth = 1;
+      c.lineJoin = 'round';
+      traces.forEach(tr => {
+        c.strokeStyle = pal.trace;
+        c.beginPath();
+        tr.pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+        c.stroke();
+        c.strokeStyle = pal.node;
+        [tr.pts[0], tr.pts[tr.pts.length - 1]].forEach(p => {
+          c.beginPath();
+          c.arc(p.x, p.y, 3, 0, Math.PI * 2);
+          c.stroke();
+        });
+      });
+    };
+
+    const setup = () => {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = window.innerWidth;
+      h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+
+      const count = Math.max(8, Math.min(22, Math.round((w * h) / 70000)));
+      traces = Array.from({ length: count }, makeTrace).filter(t => t.total > 0);
+      const colors = palette().pulses;
+      pulses = [];
+      traces.forEach((tr, i) => {
+        const n = i % 2 === 0 ? 1 : 2;
+        for (let k = 0; k < n; k++) {
+          pulses.push({
+            tr,
+            d: rand(0, tr.total),
+            speed: rand(45, 120),
+            color: colors[Math.floor(rand(0, colors.length))],
+            tail: rand(60, 120)
+          });
+        }
+      });
+      dust = Array.from({ length: Math.round(count * 2.2) }, () => ({
+        x: rand(0, w), y: rand(0, h),
+        vx: rand(-6, 6), vy: rand(-10, -2),
+        r: rand(0.6, 1.8), ph: rand(0, Math.PI * 2), sp: rand(0.4, 1.2)
+      }));
+      buildTraceLayer();
+    };
+
+    const drawAurora = (t) => {
+      const pal = palette();
+      ctx.globalCompositeOperation = pal.blend;
+      const R = Math.max(w, h) * 0.55;
+      pal.blobs.forEach(([rgb, a], i) => {
+        const ph = t * 0.00006 * (1 + i * 0.35) + i * 2.1;
+        const x = w * (0.5 + 0.38 * Math.cos(ph * 1.3 + i));
+        const y = h * (0.5 + 0.34 * Math.sin(ph + i * 1.7));
+        const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+        g.addColorStop(0, `rgba(${rgb},${a})`);
+        g.addColorStop(1, `rgba(${rgb},0)`);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      });
+      ctx.globalCompositeOperation = 'source-over';
+    };
+
+    const drawPulses = (dt) => {
+      const pal = palette();
+      ctx.lineCap = 'round';
+      pulses.forEach(p => {
+        p.d += p.speed * dt;
+        if (p.d - p.tail > p.tr.total) p.d = -rand(0, 200); // pieni tauko ennen uutta kierrosta
+        const STEPS = 10;
+        for (let s = 0; s < STEPS; s++) {
+          const d0 = p.d - (p.tail * s) / STEPS;
+          const d1 = p.d - (p.tail * (s + 1)) / STEPS;
+          if (d0 < 0 || d1 > p.tr.total) continue;
+          const a = pal.pulseAlpha * Math.pow(1 - s / STEPS, 2);
+          const p0 = pointAt(p.tr, Math.min(d0, p.tr.total));
+          const p1 = pointAt(p.tr, Math.max(d1, 0));
+          ctx.strokeStyle = `rgba(${p.color},${a * 0.8})`;
+          ctx.lineWidth = 2.2 - (s / STEPS) * 1.4;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
+        if (p.d >= 0 && p.d <= p.tr.total) {
+          const head = pointAt(p.tr, p.d);
+          const g = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, 9);
+          g.addColorStop(0, `rgba(${p.color},${pal.pulseAlpha})`);
+          g.addColorStop(1, `rgba(${p.color},0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(head.x, head.y, 9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+    };
+
+    const drawDust = (t, dt) => {
+      const base = palette().dust;
+      dust.forEach(p => {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.y < -5) { p.y = h + 5; p.x = rand(0, w); }
+        if (p.x < -5) p.x = w + 5;
+        if (p.x > w + 5) p.x = -5;
+        const tw = 0.25 + 0.2 * Math.sin(t * 0.001 * p.sp + p.ph);
+        ctx.fillStyle = base + tw + ')';
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 1.5, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
       });
+    };
 
-      requestAnimationFrame(loop);
-    }
-    loop();
+    let last = performance.now();
+    const frame = (now) => {
+      const dt = Math.min((now - last) / 1000, 0.1);
+      last = now;
+
+      const currentTheme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+      if (currentTheme !== theme) { theme = currentTheme; buildTraceLayer(); }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      drawAurora(now);
+      ctx.drawImage(traceLayer, 0, 0, w, h);
+      drawPulses(reduceMotion ? 0 : dt);
+      drawDust(now, reduceMotion ? 0 : dt);
+
+      if (!reduceMotion) requestAnimationFrame(frame);
+    };
+
+    let resizeTimer;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => { setup(); if (reduceMotion) requestAnimationFrame(frame); }, 150);
+    });
+
+    theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    setup();
+    requestAnimationFrame(frame);
   }
 };
 
